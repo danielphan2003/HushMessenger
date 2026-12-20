@@ -905,6 +905,54 @@ public class ExternalGalleryTest {
         assertTrue(GalleryPicker.reportLine(), GalleryPicker.reportLine().startsWith("SELECTED, copy refused on "));
     }
 
+    @Test public void nativePhotoPickerIsPreferredOverGalleryAppsWhenSupported() {
+        var packages = shadowOf(app.getPackageManager());
+        packages.setShouldShowActivityChooser(true);
+        for (String name : Arrays.asList("com.example.gallery", "com.example.photos")) {
+            ResolveInfo each = gallery(name);
+            packages.addResolveInfoForIntent(new Intent(Intent.ACTION_PICK).setType("image/*"), each);
+            packages.addResolveInfoForIntent(new Intent(Intent.ACTION_PICK).setType("*/*").setPackage(name), each);
+        }
+        ResolveInfo photoPicker = gallery("com.google.android.providers.media.module");
+        packages.addResolveInfoForIntent(new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES), photoPicker);
+
+        Intent pick = GalleryPicker.pickIntent(app);
+        assertNotNull(pick);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            assertEquals(android.provider.MediaStore.ACTION_PICK_IMAGES, pick.getAction());
+            assertNull("Omitting type shows both photos and videos in the native photo picker", pick.getType());
+            assertEquals(android.provider.MediaStore.getPickImagesMaxLimit(),
+                pick.getIntExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX, -1));
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                assertTrue(pick.getBooleanExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_IN_ORDER, false));
+            }
+        } else {
+            assertEquals("Older Android without the photo picker falls back to ACTION_PICK chooser", Intent.ACTION_CHOOSER, pick.getAction());
+        }
+    }
+
+    @Config(sdk = {36})
+    @Test public void nativePhotoPickerHandsBackSingleAndMultipleSelectionsThroughGalleryActivity() {
+        ResolveInfo photoPicker = gallery("com.google.android.providers.media.module");
+        shadowOf(app.getPackageManager()).addResolveInfoForIntent(new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES), photoPicker);
+        Robolectric.setupContentProvider(PickedProvider.class, "media");
+        Uri photo = Uri.parse("content://media/picker/0/com.android.providers.media.photopicker/media/10");
+        Uri video = Uri.parse("content://media/picker/0/com.android.providers.media.photopicker/media/11");
+
+        try (ActivityController<GalleryActivity> controller = Robolectric.buildActivity(GalleryActivity.class).setup()) {
+            ShadowActivity screen = shadowOf(controller.get());
+            Intent started = screen.getNextStartedActivityForResult().intent;
+            assertEquals(android.provider.MediaStore.ACTION_PICK_IMAGES, started.getAction());
+            screen.receiveResult(started, Activity.RESULT_OK, withClip(new Intent(), photo, video));
+            assertEquals(Activity.RESULT_OK, screen.getResultCode());
+            Intent result = screen.getResultIntent();
+            assertEquals(photo, result.getData());
+            assertEquals("image/jpeg", result.getType());
+            assertEquals(Arrays.asList(photo, video), urisOf(result.getClipData()));
+            assertTrue(result.getBooleanExtra(GalleryPicker.ITEMS_MARK, false));
+        }
+    }
+
     private static void deleteAll(File file) {
         File[] inside = file.listFiles();
         if (inside != null) for (File each : inside) deleteAll(each);

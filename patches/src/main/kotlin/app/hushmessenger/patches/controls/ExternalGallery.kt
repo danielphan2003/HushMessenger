@@ -557,6 +557,9 @@ internal fun Document.addExternalGallery() {
     val children = root.childNodes
     val queries = (0 until children.length).map { children.item(it) }.filterIsInstance<Element>().firstOrNull { it.tagName == "queries" }
         ?: createElement("queries").also { root.appendChild(it) }
+    val photoPicker = createElement("intent")
+    photoPicker.appendChild(createElement("action").also { it.setAttribute("android:name", "android.provider.action.PICK_IMAGES") })
+    queries.appendChild(photoPicker)
     for (type in listOf("image/*", "video/*")) {
         val intent = createElement("intent")
         intent.appendChild(createElement("action").also { it.setAttribute("android:name", "android.intent.action.PICK") })

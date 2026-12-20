@@ -508,13 +508,21 @@ class ExternalGalleryTest {
             assertEquals("@android:style/Theme.Translucent.NoTitleBar", screen.getAttribute("android:theme"), manifest)
             assertEquals(1, document.getElementsByTagName("queries").length, manifest)
             val intents = (document.getElementsByTagName("queries").item(0) as Element).getElementsByTagName("intent")
-            assertEquals(2, intents.length, manifest)
-            val types = (0 until intents.length).map { i ->
+            assertEquals(3, intents.length, manifest)
+            val pickTypes = (0 until intents.length).mapNotNull { i ->
                 val intent = intents.item(i) as Element
-                assertEquals("android.intent.action.PICK", (intent.getElementsByTagName("action").item(0) as Element).getAttribute("android:name"))
-                (intent.getElementsByTagName("data").item(0) as Element).getAttribute("android:mimeType")
+                val action = (intent.getElementsByTagName("action").item(0) as Element).getAttribute("android:name")
+                if (action == "android.provider.action.PICK_IMAGES") null
+                else {
+                    assertEquals("android.intent.action.PICK", action)
+                    (intent.getElementsByTagName("data").item(0) as Element).getAttribute("android:mimeType")
+                }
             }
-            assertEquals(listOf("image/*", "video/*"), types, manifest)
+            assertEquals(listOf("image/*", "video/*"), pickTypes, manifest)
+            assertTrue((0 until intents.length).any { i ->
+                val intent = intents.item(i) as Element
+                (intent.getElementsByTagName("action").item(0) as Element).getAttribute("android:name") == "android.provider.action.PICK_IMAGES"
+            }, manifest)
         }
     }
 

@@ -173,28 +173,22 @@ public class SystemCameraTest {
         assertTrue(Settings.hookErrors.isEmpty());
     }
 
-    @Test public void thePhotoTheCameraAppSavesComesBackForMessengerToRead() throws Exception {
+    @Test public void theCapturedPhotoOrVideoComesBackDirectlyForMessengerToRead() throws Exception {
+        shadowOf(app).grantPermissions(android.Manifest.permission.CAMERA);
+        File photo = captured("IMG_1791657600000.jpg");
+        Uri photoUri = CameraProvider.uriFor(app, photo);
         try (ActivityController<CameraActivity> controller = Robolectric.buildActivity(CameraActivity.class).setup()) {
             ShadowActivity screen = shadowOf(controller.get());
-            Intent camera = screen.getNextStartedActivityForResult().intent;
-            assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, camera.getAction());
-            Uri output = camera.getParcelableExtra(MediaStore.EXTRA_OUTPUT);
-            assertEquals(app.getPackageName() + CameraProvider.AUTHORITY_SUFFIX, output.getAuthority());
-            assertEquals(output, camera.getClipData().getItemAt(0).getUri());
-            assertNotEquals(0, camera.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            // The camera app writes through the one URI it was given.
-            try (ParcelFileDescriptor descriptor = provider.openFile(output, "w");
-                 FileOutputStream out = new FileOutputStream(descriptor.getFileDescriptor())) {
-                out.write(PHOTO);
-            }
-            screen.receiveResult(camera, Activity.RESULT_OK, null);
+            assertNull("No Photo/Video AlertDialog should open", org.robolectric.shadows.ShadowDialog.getLatestDialog());
+            assertNull("No external camera app is launched", screen.getNextStartedActivityForResult());
+            controller.get().deliverResult(photo);
             assertTrue(controller.get().isFinishing());
             assertEquals(Activity.RESULT_OK, screen.getResultCode());
             Intent result = screen.getResultIntent();
-            assertEquals(output, result.getData());
+            assertEquals(photoUri, result.getData());
             assertEquals("image/jpeg", result.getType());
             assertEquals("image/jpeg", provider.getType(result.getData()));
-            assertEquals(output.getLastPathSegment(), CameraActivity.handedBack);
+            assertEquals(photo.getName(), CameraActivity.handedBack);
             assertTrue("The chat's copy checks let this photo through", Settings.trustCapturedPhoto(result.getData()));
             assertFalse(Settings.internalFile(true, result.getData()));
             byte[] read = new byte[PHOTO.length + 1];
@@ -204,6 +198,20 @@ public class SystemCameraTest {
             }
             assertArrayEquals(PHOTO, Arrays.copyOf(read, PHOTO.length));
         }
+
+        File video = captured("VID_1791657600001.mp4");
+        Uri videoUri = CameraProvider.uriFor(app, video);
+        try (ActivityController<CameraActivity> controller = Robolectric.buildActivity(CameraActivity.class).setup()) {
+            ShadowActivity screen = shadowOf(controller.get());
+            controller.get().deliverResult(video);
+            assertEquals(Activity.RESULT_OK, screen.getResultCode());
+            Intent result = screen.getResultIntent();
+            assertEquals(videoUri, result.getData());
+            assertEquals("video/mp4", result.getType());
+            assertEquals("video/mp4", provider.getType(videoUri));
+            assertTrue(Settings.trustCapturedPhoto(videoUri));
+        }
+
         // Nothing but a capture name in the provider's own folder opens.
         String authority = "content://" + app.getPackageName() + CameraProvider.AUTHORITY_SUFFIX;
         assertNull(CameraProvider.fileFor(app, Uri.parse(authority + "/..%2Fshared_prefs%2Fhushmessenger.xml")));
@@ -211,83 +219,51 @@ public class SystemCameraTest {
         assertNull(CameraProvider.fileFor(app, Uri.parse("content://other.app" + CameraProvider.AUTHORITY_SUFFIX + "/IMG_1.jpg")));
     }
 
-    /** The Photo or Video choice Ask photo or video puts up first (#168). */
-    private static android.app.AlertDialog choice() {
-        android.app.Dialog shown = org.robolectric.shadows.ShadowDialog.getLatestDialog();
-        assertTrue(shown instanceof android.app.AlertDialog);
-        assertTrue(shown.isShowing());
-        return (android.app.AlertDialog) shown;
-    }
-
-    @Test public void askPhotoOrVideoRecordsAVideoThatComesBackForTheChat() throws Exception {
-        Settings.preferences.edit().putBoolean(CameraActivity.ASK, true).commit();
+    @Test public void cameraViewfinderDrawsDirectlyAndClosesCleanly() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.CAMERA);
         try (ActivityController<CameraActivity> controller = Robolectric.buildActivity(CameraActivity.class).setup()) {
-            ShadowActivity screen = shadowOf(controller.get());
-            assertNull("Nothing opens until the person picks", screen.getNextStartedActivityForResult());
-            android.widget.ListView items = choice().getListView();
-            assertEquals(2, items.getCount());
-            shadowOf(items).performItemClick(1);
-            Intent camera = screen.getNextStartedActivityForResult().intent;
-            assertEquals(MediaStore.ACTION_VIDEO_CAPTURE, camera.getAction());
-            Uri output = camera.getParcelableExtra(MediaStore.EXTRA_OUTPUT);
-            assertTrue(output.getLastPathSegment().matches("VID_\\d+\\.mp4"));
-            try (ParcelFileDescriptor descriptor = provider.openFile(output, "w");
-                 FileOutputStream out = new FileOutputStream(descriptor.getFileDescriptor())) {
-                out.write(PHOTO);
-            }
-            screen.receiveResult(camera, Activity.RESULT_OK, null);
-            assertEquals(Activity.RESULT_OK, screen.getResultCode());
-            Intent result = screen.getResultIntent();
-            assertEquals(output, result.getData());
-            assertEquals("video/mp4", result.getType());
-            assertEquals("video/mp4", provider.getType(output));
-            assertTrue(Settings.trustCapturedPhoto(output));
-        }
-    }
-
-    @Test public void askPhotoOrVideoTakesAPhotoAndBackingOutLeavesTheChatAlone() {
-        Settings.preferences.edit().putBoolean(CameraActivity.ASK, true).commit();
-        try (ActivityController<CameraActivity> controller = Robolectric.buildActivity(CameraActivity.class).setup()) {
-            ShadowActivity screen = shadowOf(controller.get());
-            shadowOf(choice().getListView()).performItemClick(0);
-            assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, screen.getNextStartedActivityForResult().intent.getAction());
-        }
-        try (ActivityController<CameraActivity> controller = Robolectric.buildActivity(CameraActivity.class).setup()) {
-            choice().cancel();
-            org.robolectric.shadows.ShadowLooper.idleMainLooper();
-            assertTrue(controller.get().isFinishing());
-            assertEquals(Activity.RESULT_CANCELED, shadowOf(controller.get()).getResultCode());
-            assertNull(shadowOf(controller.get()).getNextStartedActivityForResult());
-        }
-    }
-
-    @Test public void aVideoTheCameraAppKeptInItsOwnGalleryComesBackFromThere() {
-        Settings.preferences.edit().putBoolean(CameraActivity.ASK, true).commit();
-        try (ActivityController<CameraActivity> controller = Robolectric.buildActivity(CameraActivity.class).setup()) {
-            ShadowActivity screen = shadowOf(controller.get());
-            shadowOf(choice().getListView()).performItemClick(1);
-            Intent camera = screen.getNextStartedActivityForResult().intent;
-            Uri kept = Uri.parse("content://media/external/video/media/42");
-            screen.receiveResult(camera, Activity.RESULT_OK, new Intent().setData(kept));
-            assertEquals(Activity.RESULT_OK, screen.getResultCode());
-            assertEquals(kept, screen.getResultIntent().getData());
-            assertTrue(screen.getResultIntent().getType().startsWith("video/"));
-            assertEquals("The empty capture file goes", 0, CameraProvider.directory(app).listFiles().length);
-            assertNull(CameraActivity.handedBack);
-        }
-    }
-
-    @Test public void aCancelledPhotoLeavesTheChatAsItWasAndItsFileGoes() {
-        try (ActivityController<CameraActivity> controller = Robolectric.buildActivity(CameraActivity.class).setup()) {
-            ShadowActivity screen = shadowOf(controller.get());
-            Intent camera = screen.getNextStartedActivityForResult().intent;
-            File folder = CameraProvider.directory(app);
-            assertEquals(1, folder.listFiles().length);
-            screen.receiveResult(camera, Activity.RESULT_CANCELED, null);
-            assertTrue(controller.get().isFinishing());
+            CameraActivity activity = controller.get();
+            ShadowActivity screen = shadowOf(activity);
+            assertNull("No Photo/Video AlertDialog should open", org.robolectric.shadows.ShadowDialog.getLatestDialog());
+            assertNull("CameraActivity owns the viewfinder directly", screen.getNextStartedActivityForResult());
+            android.view.View root = activity.getWindow().getDecorView();
+            assertNotNull(root.findViewWithTag("camera_shutter"));
+            assertNotNull(root.findViewWithTag("camera_mode_photo"));
+            assertNotNull(root.findViewWithTag("camera_mode_video"));
+            android.view.View close = root.findViewWithTag("camera_close");
+            assertNotNull(close);
+            close.performClick();
+            assertTrue(activity.isFinishing());
             assertEquals(Activity.RESULT_CANCELED, screen.getResultCode());
-            assertEquals(0, folder.listFiles().length);
-            assertNull("A cancelled photo is never handed back", CameraActivity.handedBack);
+            assertNull("A cancelled session never sets handedBack", CameraActivity.handedBack);
         }
+    }
+
+    @Test public void deniedCameraPermissionClosesWithGuidanceToast() {
+        try (ActivityController<CameraActivity> controller = Robolectric.buildActivity(CameraActivity.class).setup()) {
+            CameraActivity activity = controller.get();
+            ShadowActivity screen = shadowOf(activity);
+            assertFalse(activity.isFinishing());
+            activity.onRequestPermissionsResult(1, new String[] {android.Manifest.permission.CAMERA},
+                new int[] {android.content.pm.PackageManager.PERMISSION_DENIED});
+            assertTrue(activity.isFinishing());
+            assertEquals(Activity.RESULT_CANCELED, screen.getResultCode());
+            assertEquals(new SettingsText(app).get("camera_permission"), org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+        }
+    }
+
+    @Test public void chooserSelectsAppropriatePhotoVideoAndPreviewSizes() {
+        android.util.Size[] sizes = {
+            new android.util.Size(4000, 3000),
+            new android.util.Size(4032, 3024),
+            new android.util.Size(1920, 1080),
+            new android.util.Size(1440, 1080),
+            new android.util.Size(1280, 720),
+        };
+        assertEquals(new android.util.Size(4032, 3024), CameraActivity.choosePhotoSize(sizes));
+        assertEquals(new android.util.Size(1920, 1080), CameraActivity.chooseVideoSize(sizes, 16.0 / 9.0));
+        assertEquals(new android.util.Size(1440, 1080), CameraActivity.chooseVideoSize(sizes, 4.0 / 3.0));
+        assertEquals(new android.util.Size(1440, 1080), CameraActivity.choosePreviewSize(sizes, new android.util.Size(4032, 3024)));
+        assertEquals(new android.util.Size(1920, 1080), CameraActivity.choosePreviewSize(sizes, new android.util.Size(1920, 1080)));
     }
 }

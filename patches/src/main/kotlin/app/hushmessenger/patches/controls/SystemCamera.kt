@@ -465,7 +465,7 @@ internal fun Document.addSystemCamera() {
         application.appendChild(node)
     }
     child("activity", "name" to CAMERA_ACTIVITY, "exported" to "false", "excludeFromRecents" to "true",
-        "theme" to "@android:style/Theme.Translucent.NoTitleBar",
+        "theme" to "@android:style/Theme.Black.NoTitleBar",
         "configChanges" to "orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden")
     child("provider", "name" to CAMERA_PROVIDER, "authorities" to packageName + CAMERA_AUTHORITY_SUFFIX,
         "exported" to "false", "grantUriPermissions" to "true")
