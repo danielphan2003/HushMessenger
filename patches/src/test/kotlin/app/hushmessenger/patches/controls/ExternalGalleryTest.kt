@@ -34,6 +34,37 @@ private const val PLUGIN_PROVIDER = "LX/5SC;->A0M:LX/0c8;"
 private const val COMPOSER_RESULT = "LX/7Rm;->onActivityResult(IILandroid/content/Intent;)V"
 internal const val GALLERY_ITEMS = "LX/B5V;->A00($ANDROIDX_FRAGMENT$FB_USER_SESSION$THREAD_KEY_TYPE${ACTIVITY_RESULT_EVENT}LX/6NI;)V"
 private const val ITEMS_INTENT = "$ACTIVITY_RESULT_EVENT->A02:Landroid/content/Intent;"
+private const val GALLERY_GATE = "LX/5PD;->EAQ(Lcom/facebook/xapp/messaging/capability/vector/Capabilities;LX/5uL;LX/5WP;${COMPOSER_EVENT})V"
+private const val GALLERY_GATE_DISPATCH = "LX/9Uz;->A03(LX/5WP;${COMPOSER_EVENT})V"
+
+private val GALLERY_GATE_BODY = """
+    instance-of v0, p4, $ACTIVATE_GALLERY
+    if-eqz v0, :other
+    iget-boolean v0, p0, LX/5PD;->A01:Z
+    if-nez v0, :checked
+    const/4 v0, 0x1
+    iput-boolean v0, p0, LX/5PD;->A01:Z
+    :checked
+    const-class v1, LX/5gW;
+    invoke-interface {p2, v1}, LX/5uL;->Azs(Ljava/lang/Class;)LX/5gX;
+    move-result-object v0
+    check-cast v0, LX/5gW;
+    iget-object v0, v0, LX/5gW;->A03:Lcom/google/common/collect/ImmutableList;
+    invoke-virtual {v0}, Ljava/util/AbstractCollection;->isEmpty()Z
+    move-result v0
+    if-nez v0, :end
+    new-instance v0, Lcom/facebook/xapp/messaging/composer/permission/event/RequestPermissionsEvent;
+    invoke-direct {v0, v1}, Lcom/facebook/xapp/messaging/composer/permission/event/RequestPermissionsEvent;-><init>(Ljava/lang/Class;)V
+    invoke-static {p3, v0}, $GALLERY_GATE_DISPATCH
+    :end
+    return-void
+    :other
+    instance-of v0, p4, Lcom/facebook/xapp/messaging/composer/permission/event/PermissionsGrantedEvent;
+    if-eqz v0, :done
+    invoke-static {p3, p4}, $GALLERY_GATE_DISPATCH
+    :done
+    return-void
+""".trimIndent()
 
 /** The chat's handler for a photo from another app, cut down to its request check and the intent it reads. Parameters start at v8. */
 internal val GALLERY_ITEMS_BODY = """
@@ -186,6 +217,12 @@ private fun abstractLauncher(): Array<MutableClass> {
 private fun galleryClasses(vararg replace: MutableClass): List<ClassDef> =
     (systemCameraFixture() + externalGalleryFixture()).filter { cls -> replace.none { it.type == cls.type } } + replace
 
+private fun galleryGateClass(body: String = GALLERY_GATE_BODY, registers: Int = 8) = fixtureClass("LX/5PD;",
+    listOf(fixtureMethod(GALLERY_GATE, body, registers = registers)),
+    extraFields = listOf("A01" to "Z").map { (name, type) ->
+        ImmutableField("LX/5PD;", name, type, AccessFlags.FINAL.value, null, null, null)
+    }, flags = FINAL_CLASS)
+
 /** The gallery branch asks the extension first, and every way out of the hook but the start's yes lands on the stock code. */
 private fun assertGalleryHook(before: List<Instruction>, after: List<Instruction>, site: Int, handler: String, message: String) {
     assertEquals(before.unpadded().size + 16, after.unpadded().size, message)
@@ -277,6 +314,7 @@ class ExternalGalleryTest {
     @AfterTest fun reset() {
         activeProfile = SYNTHETIC_PROFILE
         galleryRoute = null
+        galleryGate = null
         activeStringTables = emptyMap()
     }
 
@@ -326,6 +364,32 @@ class ExternalGalleryTest {
         }
         assertReaderHook(MutableMethod(found.single { it.hookId() == COMPOSER_RESULT }), COMPOSER_RESULT)
         assertItemsHook(MutableMethod(found.single { it.hookId() == GALLERY_ITEMS }), GALLERY_ITEMS)
+    }
+
+    @Test fun theGalleryPermissionGateIsFoundBesideTheRouteAndSkippedFromTheActivateBranch() {
+        val all = galleryClasses(galleryGateClass())
+        val found = findExternalGallery(all)
+        assertEquals(setOf(GALLERY_HANDLER, GALLERY_PLUGIN, CHAT_CAMERA_START, COMPOSER_RESULT, GALLERY_ITEMS), found.map { it.hookId() }.toSet())
+        assertEquals(GALLERY_GATE, galleryGate)
+        val gate = MutableMethod(all.single { it.type == "LX/5PD;" }.methods.single { it.hookId() == GALLERY_GATE })
+        gate.validateGalleryGate()
+        val before = gate.code()
+        gate.injectGalleryGate()
+        val after = gate.code()
+        assertEquals(before.unpadded().size + 5, after.unpadded().size)
+        val ask = after[2] as ReferenceInstruction
+        assertEquals(Opcode.INVOKE_STATIC, after[2].opcode)
+        assertEquals("$SETTINGS->skipGalleryPermission()Z", ask.reference.toString())
+        assertEquals(Opcode.MOVE_RESULT, after[3].opcode)
+        val scratch = (after[3] as OneRegisterInstruction).registerA
+        assertEquals(Opcode.IF_EQZ, after[4].opcode)
+        assertEquals(scratch, (after[4] as OneRegisterInstruction).registerA)
+        assertEquals(7, after.branchTarget(4))
+        assertEquals(Opcode.INVOKE_STATIC, after[5].opcode)
+        assertEquals(GALLERY_GATE_DISPATCH, (after[5] as ReferenceInstruction).reference.toString())
+        assertEquals(listOf(6, 7), (after[5] as FiveRegisterInstruction).let { listOf(it.registerC, it.registerD).take(it.registerCount) })
+        assertEquals(Opcode.RETURN_VOID, after[6].opcode)
+        assertEquals(before.drop(2), after.drop(7))
     }
 
     @Test fun aProviderMovedIntoTheEditorsRangeStillOpensTheRoute() {

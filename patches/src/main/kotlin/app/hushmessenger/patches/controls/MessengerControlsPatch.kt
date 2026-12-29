@@ -153,6 +153,7 @@ internal fun resetDiscovery() {
     autoReplyPictureRecipe = null
     scheduledSendRecipe = null
     galleryRoute = null
+    galleryGate = null
     galleryChatRoute = null
     galleryTrayTextSearch = null
     hdDefaultSearch = null
@@ -771,6 +772,13 @@ private fun controlPatch(key: String, title: String, summary: String, group: Str
                 caller.galleryTrayTextCalls(site.target)
                 injectControl(key, methods)
                 caller.injectGalleryTrayText(site)
+            } else if (key == EXTERNAL_GALLERY) {
+                val gate = galleryGate ?: throw PatchException("Messenger controls: the gallery permission gate wasn't found")
+                val gateMethod = mutableClassDefBy(gate.substringBefore("->")).methods.singleOrNull { it.hookId() == gate }
+                    ?: throw PatchException("Messenger controls: the gallery permission gate is missing")
+                gateMethod.validateGalleryGate()
+                injectControl(key, methods)
+                gateMethod.injectGalleryGate()
             } else if (key == MEDIA_CAPTION) {
                 injectMediaCaption(key, methods)
             } else if (key == INBOX_SEARCH_BAR) {

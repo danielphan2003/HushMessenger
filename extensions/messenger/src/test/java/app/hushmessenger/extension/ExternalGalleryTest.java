@@ -172,9 +172,11 @@ public class ExternalGalleryTest {
     @Test public void theGalleryButtonOpensThePhonesGalleryOnlyWithItsSwitchOn() {
         installGallery();
         assertNull("Off leaves the button to Messenger", Settings.chatGallery());
+        assertFalse(Settings.skipGalleryPermission());
         assertEquals(0, Settings.lastActive(GalleryPicker.KEY));
 
         Settings.preferences.edit().putBoolean(GalleryPicker.KEY, true).commit();
+        assertTrue("On skips Messenger's media permission gate", Settings.skipGalleryPermission());
         Bundle handed = Settings.chatGallery();
         assertNotNull(handed);
         assertTrue(Settings.lastActive(GalleryPicker.KEY) > 0);
@@ -200,6 +202,7 @@ public class ExternalGalleryTest {
 
         Settings.preferences.edit().putBoolean("paused", true).commit();
         assertNull("Pause brings Messenger's gallery back", Settings.chatGallery());
+        assertFalse(Settings.skipGalleryPermission());
         assertTrue(Settings.hookErrors.isEmpty());
     }
 

@@ -47,6 +47,9 @@ private const val FILE_EXISTS = "Ljava/io/File;->exists()Z"
 private const val FOLDER_REFUSED_CALL = "$SETTINGS->inboundFolderRefused(Ljava/io/File;)Z"
 private const val FOLDER_NO_WRITE = "No write permissions for temporary directory "
 private const val FOLDER_NOT_FOLDER = " is not a directory."
+private const val REQUEST_PERMISSIONS_EVENT = "Lcom/facebook/xapp/messaging/composer/permission/event/RequestPermissionsEvent;"
+private const val PERMISSIONS_GRANTED_EVENT = "Lcom/facebook/xapp/messaging/composer/permission/event/PermissionsGrantedEvent;"
+private const val SKIP_GALLERY_PERMISSION_CALL = "$SETTINGS->skipGalleryPermission()Z"
 
 /** A gallery event handler, its field holding the chat camera launcher's provider, and that provider's interface. */
 internal data class GalleryHandler(val id: String, val provider: String, val providerType: String)
@@ -61,6 +64,9 @@ internal data class GalleryRoute(val handlers: List<GalleryHandler>, val launche
 
 /** Set by [findExternalGallery] and cleared once the controls are in. */
 internal var galleryRoute: GalleryRoute? = null
+
+/** Messenger's permission gate for the chat gallery button, found beside [galleryRoute] and not itself a profile hook. */
+internal var galleryGate: String? = null
 
 private fun galleryChanged(detail: String): Nothing =
     throw PatchException("Messenger controls: the chat gallery button moved ($detail)")
@@ -325,6 +331,7 @@ internal fun Method.galleryItemsIntent(byType: Map<String, ClassDef>): FieldRefe
  */
 internal fun findExternalGallery(classes: Iterable<ClassDef>, tables: Map<String, Map<Int, String>> = activeStringTables): List<Method> {
     galleryRoute = null
+    galleryGate = null
     val all = classes.toList()
     val byType = classes.classesByType()
     val readers = composerResults.methods(classes)
@@ -354,7 +361,23 @@ internal fun findExternalGallery(classes: Iterable<ClassDef>, tables: Map<String
         GalleryHandler(handler.hookId(), provider.toString(), provider.type)
     }
     galleryRoute = GalleryRoute(routed.sortedBy { it.id }, target.type, start.hookId(), reader.hookId(), items.hookId(), itemsIntent.toString())
+    val gates = all.flatMap { it.methods }.filter { it.isGalleryPermissionGate() }
+    if (gates.size > 1) return emptyList()
+    galleryGate = gates.singleOrNull()?.hookId()
     return handlers + listOf(start, reader, items)
+}
+
+/**
+ * The composer plugin that asks Android for photos and videos permission before Messenger sends its gallery
+ * ActivateGalleryEvent. It handles ActivateGalleryEvent, builds a RequestPermissionsEvent and handles the resulting
+ * PermissionsGrantedEvent; unlike a gallery handler it never casts to EditGalleryItemEvent or ActivateGalleryEvent.
+ */
+private fun Method.isGalleryPermissionGate(): Boolean {
+    if (AccessFlags.STATIC.isSet(accessFlags) || returnType != "V" || galleryHandlerKind() != "plugin") return false
+    val code = implementation?.instructions ?: return false
+    return code.any { it.opcode == Opcode.INSTANCE_OF && it.galleryType() == ACTIVATE_GALLERY } &&
+        code.any { it.opcode == Opcode.INSTANCE_OF && it.galleryType() == PERMISSIONS_GRANTED_EVENT } &&
+        code.any { it.opcode == Opcode.NEW_INSTANCE && it.galleryType() == REQUEST_PERMISSIONS_EVENT }
 }
 
 /** The photo handlers before the event class's own field is checked, which takes every class by type. */
@@ -406,6 +429,78 @@ internal fun Method.gallerySite(): GallerySite {
     val free = (0 until minOf(16, self)).filter { code.galleryFree(at, it) }
     if (free.size < 3) galleryChanged("no free registers")
     return GallerySite(at, free[0], free[1], free[2])
+}
+
+/** Where the permission gate's ActivateGalleryEvent branch starts, and the one local its hook writes before it runs. */
+private class GalleryGateSite(val at: Int, val scratch: Int, val call: String)
+
+/**
+ * Right after the gate's instance-of ActivateGalleryEvent branch. The hook calls the same composer event dispatcher
+ * the stock PermissionsGrantedEvent branch uses, so the existing gallery handler sees the event without asking Android
+ * for media permission. A switch, try block, self-written register or odd dispatcher call is refused rather than
+ * injected somewhere the hook can't prove.
+ */
+private fun Method.galleryPermissionGateSite(): GalleryGateSite? {
+    if (galleryHandlerKind() != "plugin") return null
+    val code = implementation?.instructions?.toList() ?: return null
+    val test = code.indices.filter { code[it].opcode == Opcode.INSTANCE_OF && code[it].galleryType() == ACTIVATE_GALLERY }
+        .singleOrNull() ?: return null
+    val branch = code.getOrNull(test + 1)?.takeIf { it.opcode == Opcode.IF_EQZ || it.opcode == Opcode.IF_NEZ }
+        as? OffsetInstruction ?: return null
+    val tested = (code[test] as? OneRegisterInstruction)?.registerA ?: return null
+    if ((branch as OneRegisterInstruction).registerA != tested) return null
+    val at = when (branch.opcode) {
+        Opcode.IF_EQZ -> test + 2
+        Opcode.IF_NEZ -> code.branchTarget(test + 1).takeIf { it >= 0 } ?: return null
+        else -> return null
+    }
+    if (at !in code.indices || at in jumpTargets()) return null
+    val reach = code.galleryReach(at) ?: return null
+    val addresses = code.runningFold(0) { address, instruction -> address + instruction.codeUnits }
+    if (implementation!!.tryBlocks.any { block -> reach.any { addresses[it] - block.startCodeAddress in 0 until block.codeUnitCount } })
+        return null
+    val self = parameterRegister(0)
+    if (code.any { it.galleryWrites(self) }) return null
+    val scratch = (0 until minOf(16, self)).firstOrNull { code.galleryFree(at, it) } ?: return null
+    val dispatcher = parameterRegister(3)
+    val event = parameterRegister(4)
+    if (code.take(at).any { it.galleryWrites(dispatcher) || it.galleryWrites(event) }) return null
+    val dispatch = code.mapNotNull { instruction ->
+        if (instruction.opcode != Opcode.INVOKE_STATIC && instruction.opcode != Opcode.INVOKE_STATIC_RANGE) return@mapNotNull null
+        val method = instruction.galleryMethod() ?: return@mapNotNull null
+        method.takeIf { it.parameterTypes.size == 2 && it.parameterTypes.last().toString() == COMPOSER_EVENT }
+    }.distinctBy { it.toString() }.singleOrNull() ?: return null
+    val call = when {
+        dispatcher <= 15 && event <= 15 -> "invoke-static {v$dispatcher, v$event}, $dispatch"
+        event == dispatcher + 1 -> "invoke-static/range {v$dispatcher .. v$event}, $dispatch"
+        else -> return null
+    }
+    return GalleryGateSite(at, scratch, call)
+}
+
+private fun Method.galleryGateSite(): GalleryGateSite =
+    galleryPermissionGateSite() ?: galleryChanged("the gallery permission gate")
+
+/** Refuses a permission gate the hook can't prove safe before any control edits run. */
+internal fun MutableMethod.validateGalleryGate() {
+    galleryGateSite()
+}
+
+/**
+ * With the switch on, the chat gallery opens Android's own picker, which reads its picked items through the grant it
+ * returns. Messenger's post-tap gallery permission gate would otherwise ask for photos and videos permission first.
+ * Skipping it lets the existing gallery handler route the same event, while switching the control off leaves the stock
+ * permission prompt and gallery untouched.
+ */
+internal fun MutableMethod.injectGalleryGate() {
+    val site = galleryGateSite()
+    addInstructionsWithLabels(site.at, """
+        invoke-static {}, $SKIP_GALLERY_PERMISSION_CALL
+        move-result v${site.scratch}
+        if-eqz v${site.scratch}, :stock_gate
+        ${site.call}
+        return-void
+    """.trimIndent(), ExternalLabel("stock_gate", getInstruction(site.at)))
 }
 
 internal fun MutableMethod.validateExternalGallery(): Int {

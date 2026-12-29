@@ -1803,6 +1803,11 @@ public final class Settings {
         }
     }
 
+    /** Whether the chat gallery button skips Messenger's photos and videos permission gate for Android's picker. */
+    public static boolean skipGalleryPermission() {
+        return chatGallery() != null;
+    }
+
     /**
      * Messenger's copy of an item it's handed asks here for its file. Messenger picks the folder from where the item sits
      * and dies if it can't make a file there (#124), so with Open your gallery app on the copy goes to another of its
