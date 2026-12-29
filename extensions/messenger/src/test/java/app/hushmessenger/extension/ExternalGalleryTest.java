@@ -173,10 +173,12 @@ public class ExternalGalleryTest {
         installGallery();
         assertNull("Off leaves the button to Messenger", Settings.chatGallery());
         assertFalse(Settings.skipGalleryPermission());
+        assertFalse(Settings.skipFilePermission());
         assertEquals(0, Settings.lastActive(GalleryPicker.KEY));
 
         Settings.preferences.edit().putBoolean(GalleryPicker.KEY, true).commit();
         assertTrue("On skips Messenger's media permission gate", Settings.skipGalleryPermission());
+        assertTrue("Files also skips Messenger's media permission prompt", Settings.skipFilePermission());
         Bundle handed = Settings.chatGallery();
         assertNotNull(handed);
         assertTrue(Settings.lastActive(GalleryPicker.KEY) > 0);
@@ -203,6 +205,7 @@ public class ExternalGalleryTest {
         Settings.preferences.edit().putBoolean("paused", true).commit();
         assertNull("Pause brings Messenger's gallery back", Settings.chatGallery());
         assertFalse(Settings.skipGalleryPermission());
+        assertFalse(Settings.skipFilePermission());
         assertTrue(Settings.hookErrors.isEmpty());
     }
 
@@ -212,6 +215,7 @@ public class ExternalGalleryTest {
         assertFalse(Settings.available(GalleryPicker.KEY));
         assertNull(Settings.chatGallery());
         assertEquals(0, Settings.lastActive(GalleryPicker.KEY));
+        assertTrue("Files opens Android's document picker without a gallery app", Settings.skipFilePermission());
 
         // A gallery app removed between the tap and the launch leaves the launcher's own screen, marks off.
         Intent marked = launch(null).putExtra(Settings.CHAT_GALLERY_MARK, true);

@@ -50,6 +50,9 @@ private const val FOLDER_NOT_FOLDER = " is not a directory."
 private const val REQUEST_PERMISSIONS_EVENT = "Lcom/facebook/xapp/messaging/composer/permission/event/RequestPermissionsEvent;"
 private const val PERMISSIONS_GRANTED_EVENT = "Lcom/facebook/xapp/messaging/composer/permission/event/PermissionsGrantedEvent;"
 private const val SKIP_GALLERY_PERMISSION_CALL = "$SETTINGS->skipGalleryPermission()Z"
+private const val FILE_SHARE_CREATION = "Lcom/facebook/messaging/filesharing/composer/FileShareCreation;"
+private const val FILE_SHARE_ACTIVATION = "Lcom/facebook/messaging/filesharing/composer/event/ActivateFileSharingEvent;"
+private const val SKIP_FILE_PERMISSION_CALL = "$SETTINGS->skipFilePermission()Z"
 
 /** A gallery event handler, its field holding the chat camera launcher's provider, and that provider's interface. */
 internal data class GalleryHandler(val id: String, val provider: String, val providerType: String)
@@ -67,6 +70,20 @@ internal var galleryRoute: GalleryRoute? = null
 
 /** Messenger's permission gate for the chat gallery button, found beside [galleryRoute] and not itself a profile hook. */
 internal var galleryGate: String? = null
+
+/** Where the Files button asks Android for media permission before launching its picker, and the launch it needs. */
+internal data class FileShareGate(
+    val id: String,
+    val at: Int,
+    val scratch: Int,
+    val self: Int,
+    val field: String,
+    val launch: String,
+    val context: Int,
+)
+
+/** Set by [findExternalGallery], used with the same Open your gallery app switch, and not itself a profile hook. */
+internal var fileShareGate: FileShareGate? = null
 
 private fun galleryChanged(detail: String): Nothing =
     throw PatchException("Messenger controls: the chat gallery button moved ($detail)")
@@ -332,6 +349,7 @@ internal fun Method.galleryItemsIntent(byType: Map<String, ClassDef>): FieldRefe
 internal fun findExternalGallery(classes: Iterable<ClassDef>, tables: Map<String, Map<Int, String>> = activeStringTables): List<Method> {
     galleryRoute = null
     galleryGate = null
+    fileShareGate = null
     val all = classes.toList()
     val byType = classes.classesByType()
     val readers = composerResults.methods(classes)
@@ -364,6 +382,7 @@ internal fun findExternalGallery(classes: Iterable<ClassDef>, tables: Map<String
     val gates = all.flatMap { it.methods }.filter { it.isGalleryPermissionGate() }
     if (gates.size > 1) return emptyList()
     galleryGate = gates.singleOrNull()?.hookId()
+    fileShareGate = findFileShareGate(all, byType)
     return handlers + listOf(start, reader, items)
 }
 
@@ -501,6 +520,76 @@ internal fun MutableMethod.injectGalleryGate() {
         ${site.call}
         return-void
     """.trimIndent(), ExternalLabel("stock_gate", getInstruction(site.at)))
+}
+
+/**
+ * Messenger's Files entrypoint: the plugin handles FileShareCreation by asking for photos and audio permission before
+ * opening its file picker. That picker is Android's document picker, which hands back a URI grant and needs no media
+ * permission. When Open your gallery app is on, call the same activity launcher the permission dialog would call
+ * after Allow, skipping the dialog; with the switch off the stock flow stays untouched. The discovery is optional so a
+ * build with a changed file-sharing shape keeps its stock Files button instead of failing the whole control.
+ */
+private fun findFileShareGate(classes: List<ClassDef>, byType: Map<String, ClassDef>): FileShareGate? {
+    val candidates = classes.flatMap { cls -> cls.methods.map { cls to it } }.filter { (_, method) ->
+        !AccessFlags.STATIC.isSet(method.accessFlags) && method.returnType == "V" && method.galleryHandlerKind() == "plugin" &&
+            method.implementation?.instructions?.let { code ->
+                code.any { it.opcode == Opcode.INSTANCE_OF && it.galleryType() == FILE_SHARE_CREATION } &&
+                    code.any { it.opcode == Opcode.INSTANCE_OF && it.galleryType() == FILE_SHARE_ACTIVATION }
+            } == true
+    }
+    val (plugin, method) = candidates.singleOrNull() ?: return null
+    val code = method.implementation!!.instructions.toList()
+    val test = code.indices.singleOrNull { code[it].opcode == Opcode.INSTANCE_OF && code[it].galleryType() == FILE_SHARE_CREATION } ?: return null
+    val branch = code.getOrNull(test + 1) as? OffsetInstruction ?: return null
+    val tested = (code[test] as? OneRegisterInstruction)?.registerA ?: return null
+    if ((branch as? OneRegisterInstruction)?.registerA != tested) return null
+    val at = when (branch.opcode) {
+        Opcode.IF_EQZ -> test + 2
+        Opcode.IF_NEZ -> code.branchTarget(test + 1).takeIf { it >= 0 } ?: return null
+        else -> return null
+    }
+    if (at !in code.indices || at in method.jumpTargets() || method.implementation!!.tryBlocks.isNotEmpty()) return null
+    val self = method.parameterRegister(0)
+    if (code.any { it.galleryWrites(self) }) return null
+    val scratch = (0 until minOf(16, self)).firstOrNull { code.galleryFree(at, it) } ?: return null
+    val end = (at until code.size).firstOrNull { code[it].opcode == Opcode.RETURN_VOID } ?: return null
+    val fields = code.subList(at, end)
+        .filter { it.opcode == Opcode.IGET_OBJECT && (it as? TwoRegisterInstruction)?.registerB == self }
+        .mapNotNull { it.galleryField() }.filter { it.definingClass == plugin.type }.distinctBy { it.toString() }
+    val paramTypes = method.parameterTypes.map { it.toString() }
+    val launches = fields.flatMap { field ->
+        val iface = byType[field.type] ?: return@flatMap emptyList()
+        if (!AccessFlags.INTERFACE.isSet(iface.accessFlags)) return@flatMap emptyList()
+        iface.methods.mapNotNull { launch ->
+            if (AccessFlags.STATIC.isSet(launch.accessFlags) || launch.returnType != "Z") return@mapNotNull null
+            val pts = launch.parameterTypes.map { it.toString() }
+            if (pts.size != 1) return@mapNotNull null
+            val matches = paramTypes.indices.filter { paramTypes[it] == pts[0] && pts[0] != COMPOSER_EVENT }
+            if (matches.size != 1) return@mapNotNull null
+            val context = method.parameterRegister(matches.single() + 1)
+            if (context > 15) return@mapNotNull null
+            Triple(field, launch, context)
+        }
+    }
+    val (field, launch, context) = launches.singleOrNull() ?: return null
+    return FileShareGate(method.hookId(), at, scratch, self, field.toString(), launch.toString(), context)
+}
+
+internal fun MutableMethod.validateFileShareGate(gate: FileShareGate) {
+    if (hookId() != gate.id || gate.at !in implementation!!.instructions.indices) galleryChanged("the file picker's permission gate")
+}
+
+/** Skips Messenger's file-sharing permission dialog and launches the same picker its Allow button starts. */
+internal fun MutableMethod.injectFileShareGate(gate: FileShareGate) {
+    validateFileShareGate(gate)
+    addInstructionsWithLabels(gate.at, """
+        invoke-static {}, $SKIP_FILE_PERMISSION_CALL
+        move-result v${gate.scratch}
+        if-eqz v${gate.scratch}, :stock_file
+        iget-object v${gate.scratch}, v${gate.self}, ${gate.field}
+        invoke-interface {v${gate.scratch}, v${gate.context}}, ${gate.launch}
+        return-void
+    """.trimIndent(), ExternalLabel("stock_file", getInstruction(gate.at)))
 }
 
 internal fun MutableMethod.validateExternalGallery(): Int {

@@ -154,6 +154,7 @@ internal fun resetDiscovery() {
     scheduledSendRecipe = null
     galleryRoute = null
     galleryGate = null
+    fileShareGate = null
     galleryChatRoute = null
     galleryTrayTextSearch = null
     hdDefaultSearch = null
@@ -777,8 +778,12 @@ private fun controlPatch(key: String, title: String, summary: String, group: Str
                 val gateMethod = mutableClassDefBy(gate.substringBefore("->")).methods.singleOrNull { it.hookId() == gate }
                     ?: throw PatchException("Messenger controls: the gallery permission gate is missing")
                 gateMethod.validateGalleryGate()
+                val files = fileShareGate
+                val filesMethod = files?.let { mutableClassDefBy(it.id.substringBefore("->")).methods.singleOrNull { method -> method.hookId() == it.id } }
+                files?.let { filesMethod?.validateFileShareGate(it) }
                 injectControl(key, methods)
                 gateMethod.injectGalleryGate()
+                if (files != null && filesMethod != null) filesMethod.injectFileShareGate(files)
             } else if (key == MEDIA_CAPTION) {
                 injectMediaCaption(key, methods)
             } else if (key == INBOX_SEARCH_BAR) {

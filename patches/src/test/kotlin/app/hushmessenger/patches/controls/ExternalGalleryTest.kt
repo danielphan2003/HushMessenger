@@ -36,6 +36,30 @@ internal const val GALLERY_ITEMS = "LX/B5V;->A00($ANDROIDX_FRAGMENT$FB_USER_SESS
 private const val ITEMS_INTENT = "$ACTIVITY_RESULT_EVENT->A02:Landroid/content/Intent;"
 private const val GALLERY_GATE = "LX/5PD;->EAQ(Lcom/facebook/xapp/messaging/capability/vector/Capabilities;LX/5uL;LX/5WP;${COMPOSER_EVENT})V"
 private const val GALLERY_GATE_DISPATCH = "LX/9Uz;->A03(LX/5WP;${COMPOSER_EVENT})V"
+private const val FILE_SHARE_PLUGIN = "LX/9Z2;->EAQ(Lcom/facebook/xapp/messaging/capability/vector/Capabilities;LX/5uL;LX/5WP;${COMPOSER_EVENT})V"
+private const val FILE_SHARE_LAUNCH = "LX/9Z1;->Edr(LX/5WP;)Z"
+private const val FILE_SHARE_FIELD = "LX/9Z2;->A05:LX/9Z1;"
+private val FILE_SHARE_BODY = """
+    instance-of v0, p4, Lcom/facebook/messaging/filesharing/composer/FileShareCreation;
+    if-eqz v0, :other
+    iget-object v1, p0, $FILE_SHARE_FIELD
+    invoke-static {v1, p3}, LX/5JN;->A02(LX/9Z1;LX/5WP;)V
+    return-void
+    :other
+    instance-of v0, p4, Lcom/facebook/messaging/filesharing/composer/event/ActivateFileSharingEvent;
+    if-eqz v0, :done
+    return-void
+    :done
+    return-void
+""".trimIndent()
+
+private fun fileShareFixture(): List<MutableClass> = listOf(
+    fixtureClass("LX/9Z1;", listOf(fixtureMethod(FILE_SHARE_LAUNCH, "const/4 v0, 0x0\nreturn v0", registers = 2)),
+        flags = INTERFACE),
+    fixtureClass("LX/9Z2;", listOf(fixtureMethod(FILE_SHARE_PLUGIN, FILE_SHARE_BODY, registers = 9)),
+        extraFields = listOf(ImmutableField("LX/9Z2;", "A05", "LX/9Z1;", AccessFlags.FINAL.value, null, null, null)),
+        flags = FINAL_CLASS),
+)
 
 private val GALLERY_GATE_BODY = """
     instance-of v0, p4, $ACTIVATE_GALLERY
@@ -315,7 +339,43 @@ class ExternalGalleryTest {
         activeProfile = SYNTHETIC_PROFILE
         galleryRoute = null
         galleryGate = null
+        fileShareGate = null
         activeStringTables = emptyMap()
+    }
+
+    @Test fun theFilesButtonSkipsMessengersMediaPermissionGateWhenExternalGalleryIsOn() {
+        val classes = galleryClasses(*fileShareFixture().toTypedArray())
+        assertTrue(findExternalGallery(classes).isNotEmpty())
+        val gate = fileShareGate ?: error("file share gate not found")
+        assertEquals(FILE_SHARE_PLUGIN, gate.id)
+        assertEquals(FILE_SHARE_FIELD, gate.field)
+        assertEquals(FILE_SHARE_LAUNCH, gate.launch)
+        val plugin = classes.single { it.type == "LX/9Z2;" }.methods.single() as MutableMethod
+        val before = plugin.code()
+        plugin.validateFileShareGate(gate)
+        plugin.injectFileShareGate(gate)
+        val after = plugin.code()
+        val site = gate.at
+        assertEquals(before.unpadded().size + 6, after.unpadded().size)
+        assertEquals(before.unpadded(), after.filterIndexed { i, _ -> i !in site until site + 6 }.unpadded())
+        assertEquals(Opcode.INVOKE_STATIC, after[site].opcode)
+        assertEquals("$SETTINGS->skipFilePermission()Z", (after[site] as ReferenceInstruction).reference.toString())
+        assertEquals(0, (after[site] as FiveRegisterInstruction).registerCount)
+        assertEquals(Opcode.MOVE_RESULT, after[site + 1].opcode)
+        assertEquals(gate.scratch, (after[site + 1] as OneRegisterInstruction).registerA)
+        assertEquals(Opcode.IF_EQZ, after[site + 2].opcode)
+        assertEquals(site + 6, after.branchTarget(site + 2))
+        assertEquals(Opcode.IGET_OBJECT, after[site + 3].opcode)
+        assertEquals(gate.field, (after[site + 3] as ReferenceInstruction).reference.toString())
+        assertEquals(Opcode.INVOKE_INTERFACE, after[site + 4].opcode)
+        assertEquals(gate.launch, (after[site + 4] as ReferenceInstruction).reference.toString())
+        val launch = after[site + 4] as FiveRegisterInstruction
+        assertEquals(listOf(gate.scratch, gate.context), listOf(launch.registerC, launch.registerD))
+        assertEquals(Opcode.RETURN_VOID, after[site + 5].opcode)
+        assertEquals(before[site], after[site + 6])
+        // Without the stock file-sharing plugin shape the discovery stays off instead of failing the gallery control.
+        assertTrue(findExternalGallery(galleryClasses()).isNotEmpty())
+        assertEquals(null, fileShareGate)
     }
 
     @Test fun aHandlerThatLooksTheGalleryEventUpInAStringTableStillOpensTheRoute() {

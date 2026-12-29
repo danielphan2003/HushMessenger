@@ -1809,6 +1809,14 @@ public final class Settings {
     }
 
     /**
+     * Whether the Files button skips Messenger's media permission prompt. Messenger's file picker is Android's document
+     * picker, which grants access to the picked file itself, so it needs neither photos and videos nor music and audio.
+     */
+    public static boolean skipFilePermission() {
+        return enabled(GalleryPicker.KEY);
+    }
+
+    /**
      * Messenger's copy of an item it's handed asks here for its file. Messenger picks the folder from where the item sits
      * and dies if it can't make a file there (#124), so with Open your gallery app on the copy goes to another of its
      * folders. A folder that works gets the plain call.
