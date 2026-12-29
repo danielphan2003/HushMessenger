@@ -818,8 +818,6 @@ camera_failed	Kamera uygulaman açılamıyor. Tekrar dene.
 camera_permission	Messenger'ın uygulama bilgilerinden kamerayı aç.
 camera_photo	Fotoğraf
 camera_video	Video
-system_camera_ask	Fotoğraf mı video mu sor
-system_camera_ask_help	Kamera düğmesi önce fotoğraf mı video mu istediğini sorar, sonra bunun için kamera uygulamanı açar.
 gallery_missing	Galeri uygulaması bulunamadı.
 gallery_failed	Galerin seçimi tamamlayamadı. Tekrar dene.
 message_log_clear	Kaydı temizle
@@ -1272,6 +1270,8 @@ hide_call_invite.title	Aramalarda Kişi ekle düğmesini gizle
 hide_call_invite.description	Arama ekranının sağ üst köşesindeki Kişi ekle düğmesini kaldırır, böylece yanlış bir dokunuşla kimse aramaya eklenmez. Arama ekranındaki diğer her şey yerinde kalır. Değişiklik bir sonraki aramandan itibaren geçerli olur.
 original_photo.title	Fotoğrafları orijinal kalitede gönder
 original_photo.description	HD açıkken JPEG fotoğrafları küçültülmüş bir kopya yerine tam boyutlarında gönderir. Konum bilgisi yine kaldırılır. 20 MB'tan büyük fotoğraflar yine küçültülür.
+hd_default.title	HD photos by default
+hd_default.description	Photos start in HD, like tapping HD yourself. If you turn HD off for a photo, Messenger remembers that until you turn it back on.
 # context: strip_photo_details, the Photos and videos switch that takes where, when and on what camera a photo was taken out of the photos you send
 strip_photo_details.title	Fotoğraf ayrıntılarını kaldır
 strip_photo_details.description	Gönderdiğin fotoğraflardan nerede, ne zaman ve hangi kamerayla çekildiklerini çıkarır. Fotoğraf yine doğru yönde görünür. Messenger'ın olduğu gibi göndereceği küçük fotoğraflar, büyüklerde zaten olduğu gibi önce yeniden kaydedilir.
@@ -1296,9 +1296,9 @@ copy_transcript.description	Bir sesli mesaja basılı tut ve Diğer'e dokun. Mes
 share_story.title	Paylaşırken Hikayen seçeneğini gizle
 share_story.description	Başka bir uygulamadan Messenger'a fotoğraf, video veya bağlantı paylaştığında telefonunun paylaşım menüsü artık Messenger'ın Hikayen seçeneğini sunmaz, böylece paylaşım doğrudan Sohbetler'e gider. Şuraya gönder listesinden de Hikayen kalkar, böylece Ekle'ye dokunmak onu yanlışlıkla paylaşamaz. Sohbetlerin ve grupların yine orada.
 system_camera.title	Telefonun kamera uygulamasını kullan
-system_camera.description	Sohbetteki kamera düğmesi telefonunun kamera uygulamasını açar. Fotoğraf, göndermeye hazır şekilde Messenger'ın düzenleyicisinde açılır. Video da çekmek için 'Fotoğraf mı video mu sor' seçeneğini aç.
+system_camera.description	Sohbetteki kamera düğmesi doğrudan vizörü açar; dokunarak fotoğraf çekebilir, basılı tutarak veya Video'ya geçerek video kaydedebilirsin. Ardından göndermeye hazır şekilde Messenger'ın düzenleyicisinde açılır.
 external_gallery.title	Galeri uygulamanı aç
-external_gallery.description	Sohbetteki galeri düğmesi telefonunun kendi galeri uygulamasını açar. Tek bir fotoğraf veya video, o sohbet için göndermeye hazır şekilde Messenger'ın düzenleyicisinde açılır. Birkaç tane seçersen Messenger'ın Şuraya gönder sayfası hepsiyle birlikte ve o sohbet en üstte olacak şekilde açılır.
+external_gallery.description	Sohbetteki galeri düğmesi Android'in yerleşik fotoğraf seçicisini (eski telefonlarda galeri uygulamanı) açar. Tek bir fotoğraf veya video, o sohbet için göndermeye hazır şekilde Messenger'ın düzenleyicisinde açılır. Birkaç tane seçersen Messenger'ın Şuraya gönder sayfası hepsiyle birlikte ve o sohbet en üstte olacak şekilde açılır.
 gallery_to_chat.title	Galeriden seçilenleri sohbete koy
 gallery_to_chat.description	'Galeri uygulamanı aç' açıkken seçtiklerin, düzenleyici veya Şuraya gönder sayfası yerine Messenger'ın kendi galerisindeki gibi sohbetin mesaj kutusuna gider. Gönder'e dokunana kadar hiçbir şey gönderilmez. Zaten açık olan bir sohbetin yeniden açılması gerekir.
 paste_photo.title	Sohbete fotoğraf yapıştır

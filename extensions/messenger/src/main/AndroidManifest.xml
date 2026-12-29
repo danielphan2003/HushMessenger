@@ -62,6 +62,7 @@
         <meta-data android:name="hush.feature.emoji_drawer" android:value="true" />
         <meta-data android:name="hush.feature.emoji_search" android:value="true" />
         <meta-data android:name="hush.feature.original_photo" android:value="true" />
+        <meta-data android:name="hush.feature.hd_default" android:value="true" />
         <meta-data android:name="hush.feature.strip_photo_details" android:value="true" />
         <meta-data android:name="hush.feature.original_video" android:value="true" />
         <meta-data android:name="hush.feature.xhe_audio" android:value="true" />
@@ -166,7 +167,7 @@
         <activity android:name="app.hushmessenger.extension.SettingsActivity" android:icon="@android:drawable/ic_menu_preferences" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="app.hushmessenger.settings" />
         <activity android:name="app.hushmessenger.extension.SettingsEntry" android:exported="true" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="app.hushmessenger.settings" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <provider android:name="app.hushmessenger.extension.CameraProvider" android:authorities="${applicationId}.hush.camera" android:exported="false" android:grantUriPermissions="true" />
-        <activity android:name="app.hushmessenger.extension.CameraActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
+        <activity android:name="app.hushmessenger.extension.CameraActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Black.NoTitleBar" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
         <activity android:name="app.hushmessenger.extension.GalleryActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
         <activity android:name="app.hushmessenger.extension.InstantPickActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
         <activity android:name="app.hushmessenger.extension.LocalSearchActivity" android:exported="false" android:excludeFromRecents="true" android:process=":hushsearch" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:windowSoftInputMode="adjustResize" />

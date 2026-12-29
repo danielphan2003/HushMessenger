@@ -782,10 +782,62 @@ public class ExternalGalleryTest {
         Settings.preferences.edit().putBoolean(GalleryPicker.KEY, true).commit();
         assertTrue(Settings.galleryTray(false));
         assertTrue(Settings.chatTray);
+        assertTrue(Settings.trayForced);
         assertTrue(Settings.lastActive(GalleryPicker.CHAT_KEY) > 0);
         Settings.preferences.edit().putBoolean("paused", true).commit();
         assertFalse("Pause keeps the server's answer", Settings.galleryTray(false));
+        assertFalse(Settings.trayForced);
         assertTrue(Settings.galleryTray(true));
+        assertFalse(Settings.trayForced);
+        assertTrue(Settings.hookErrors.isEmpty());
+    }
+
+    public static final class FakeTraySender {
+        static int calls;
+        static Object lastContext;
+        static CharSequence lastText;
+        static java.util.List<?> lastIds;
+        static java.util.Map<?, ?> lastMetadata;
+        static void send(Object context, CharSequence text, java.util.List<?> ids, java.util.Map<?, ?> metadata) {
+            calls++;
+            lastContext = context;
+            lastText = text;
+            lastIds = ids;
+            lastMetadata = metadata;
+        }
+    }
+
+    @Test public void galleryTrayTextSendsImmediatelyWhenTrayWasNotForced() {
+        FakeTraySender.calls = 0;
+        Settings.trayForced = false;
+        Object ctx = new Object();
+        java.util.List<String> ids = java.util.Collections.singletonList("1");
+        java.util.Map<String, String> meta = java.util.Collections.singletonMap("k", "v");
+        Settings.galleryTrayText(ctx, FakeTraySender.class, ids, meta);
+        assertEquals(1, FakeTraySender.calls);
+        assertSame(ctx, FakeTraySender.lastContext);
+        assertNull(FakeTraySender.lastText);
+        assertSame(ids, FakeTraySender.lastIds);
+        assertSame(meta, FakeTraySender.lastMetadata);
+        assertTrue(Settings.hookErrors.isEmpty());
+    }
+
+    @Test public void galleryTrayTextDelaysUntilThreeSecondsAfterAForcedTrayPhoto() {
+        FakeTraySender.calls = 0;
+        Settings.trayForced = true;
+        Object ctx = new Object();
+        java.util.List<String> ids = java.util.Collections.singletonList("1");
+        java.util.Map<String, String> meta = java.util.Collections.singletonMap("k", "v");
+        Settings.galleryTrayText(ctx, FakeTraySender.class, ids, meta);
+        assertEquals(0, FakeTraySender.calls);
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2999));
+        assertEquals(0, FakeTraySender.calls);
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2));
+        assertEquals(1, FakeTraySender.calls);
+        assertSame(ctx, FakeTraySender.lastContext);
+        assertNull(FakeTraySender.lastText);
+        assertSame(ids, FakeTraySender.lastIds);
+        assertSame(meta, FakeTraySender.lastMetadata);
         assertTrue(Settings.hookErrors.isEmpty());
     }
 
@@ -926,6 +978,54 @@ public class ExternalGalleryTest {
 
         GalleryPicker.lastOutcome = GalleryPicker.Outcome.SELECTED;
         assertTrue(GalleryPicker.reportLine(), GalleryPicker.reportLine().startsWith("SELECTED, copy refused on "));
+    }
+
+    @Test public void nativePhotoPickerIsPreferredOverGalleryAppsWhenSupported() {
+        var packages = shadowOf(app.getPackageManager());
+        packages.setShouldShowActivityChooser(true);
+        for (String name : Arrays.asList("com.example.gallery", "com.example.photos")) {
+            ResolveInfo each = gallery(name);
+            packages.addResolveInfoForIntent(new Intent(Intent.ACTION_PICK).setType("image/*"), each);
+            packages.addResolveInfoForIntent(new Intent(Intent.ACTION_PICK).setType("*/*").setPackage(name), each);
+        }
+        ResolveInfo photoPicker = gallery("com.google.android.providers.media.module");
+        packages.addResolveInfoForIntent(new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES), photoPicker);
+
+        Intent pick = GalleryPicker.pickIntent(app);
+        assertNotNull(pick);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            assertEquals(android.provider.MediaStore.ACTION_PICK_IMAGES, pick.getAction());
+            assertNull("Omitting type shows both photos and videos in the native photo picker", pick.getType());
+            assertEquals(android.provider.MediaStore.getPickImagesMaxLimit(),
+                pick.getIntExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX, -1));
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                assertTrue(pick.getBooleanExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_IN_ORDER, false));
+            }
+        } else {
+            assertEquals("Older Android without the photo picker falls back to ACTION_PICK chooser", Intent.ACTION_CHOOSER, pick.getAction());
+        }
+    }
+
+    @Config(sdk = {36})
+    @Test public void nativePhotoPickerHandsBackSingleAndMultipleSelectionsThroughGalleryActivity() {
+        ResolveInfo photoPicker = gallery("com.google.android.providers.media.module");
+        shadowOf(app.getPackageManager()).addResolveInfoForIntent(new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES), photoPicker);
+        Robolectric.setupContentProvider(PickedProvider.class, "media");
+        Uri photo = Uri.parse("content://media/picker/0/com.android.providers.media.photopicker/media/10");
+        Uri video = Uri.parse("content://media/picker/0/com.android.providers.media.photopicker/media/11");
+
+        try (ActivityController<GalleryActivity> controller = Robolectric.buildActivity(GalleryActivity.class).setup()) {
+            ShadowActivity screen = shadowOf(controller.get());
+            Intent started = screen.getNextStartedActivityForResult().intent;
+            assertEquals(android.provider.MediaStore.ACTION_PICK_IMAGES, started.getAction());
+            screen.receiveResult(started, Activity.RESULT_OK, withClip(new Intent(), photo, video));
+            assertEquals(Activity.RESULT_OK, screen.getResultCode());
+            Intent result = screen.getResultIntent();
+            assertEquals(photo, result.getData());
+            assertEquals("image/jpeg", result.getType());
+            assertEquals(Arrays.asList(photo, video), urisOf(result.getClipData()));
+            assertTrue(result.getBooleanExtra(GalleryPicker.ITEMS_MARK, false));
+        }
     }
 
     private static void deleteAll(File file) {

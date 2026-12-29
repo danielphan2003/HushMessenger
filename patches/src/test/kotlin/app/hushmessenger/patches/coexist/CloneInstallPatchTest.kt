@@ -494,7 +494,7 @@ class CloneInstallPatchTest {
         assertEquals("packageName", CLONE_PACKAGE_OPTION)
         assertEquals(CLONE_DEFAULT_PACKAGE, assertNotNull(cloneInstallPatch.options["packageName"]).default)
         // The app name and Facebook package keep their keys so saved choices survive the change.
-        assertEquals(setOf("packageName", "cloneAppName", "cloneFacebookPackage"), cloneInstallPatch.options.keys)
+        assertEquals(setOf("packageName", "cloneAppName", "cloneFacebookPackage", "cloneSharePermissions"), cloneInstallPatch.options.keys)
     }
 
     @Test fun shortcutsFollowTheCloneAndOtherTargetsStay() {

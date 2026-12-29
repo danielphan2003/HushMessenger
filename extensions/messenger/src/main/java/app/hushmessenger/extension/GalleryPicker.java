@@ -7,6 +7,9 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
+import android.os.Build;
+import android.os.ext.SdkExtensions;
+import android.provider.MediaStore;
 
 /**
  * Opens the phone's own gallery app for the chat's gallery button. Messenger's launcher only starts its own screens, so
@@ -102,13 +105,16 @@ final class GalleryPicker {
     }
 
     /**
-     * A pick for photos and videos when some app on the phone answers it, otherwise null. Every app it asks about by name
-     * came back from queryIntentActivities, so Android 11+ already lets Messenger see it.
+     * A pick for photos and videos: Android's native photo picker when available, otherwise any gallery app on the
+     * phone that answers a pick, otherwise null. Every app it asks about by name came back from queryIntentActivities,
+     * so Android 11+ already lets Messenger see it.
      */
     @android.annotation.SuppressLint("QueryPermissionsNeeded")
     static Intent pickIntent(Context context) {
         if (context == null) return null;
         PackageManager packages = context.getPackageManager();
+        Intent nativePicker = photoPickerIntent(packages);
+        if (nativePicker != null) return nativePicker;
         Intent photos = new Intent(Intent.ACTION_PICK).setType("image/*").putExtra(Intent.EXTRA_MIME_TYPES, MEDIA)
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         ResolveInfo opens = packages.resolveActivity(photos, PackageManager.MATCH_DEFAULT_ONLY);
@@ -138,6 +144,25 @@ final class GalleryPicker {
         if (named.size() == 1) return named.get(0);
         Intent chooser = Intent.createChooser(named.remove(0), null);
         return chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, named.toArray(new android.os.Parcelable[0]));
+    }
+
+    /**
+     * Android's native photo picker (Android 13+, or Android 11/12 with the R-extension backport) when the phone
+     * provides one, otherwise null. Omitting a MIME type shows both photos and videos.
+     */
+    @android.annotation.SuppressLint({"NewApi", "InlinedApi"})
+    private static Intent photoPickerIntent(PackageManager packages) {
+        boolean supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 2);
+        if (!supported) return null;
+        Intent picker = new Intent(MediaStore.ACTION_PICK_IMAGES);
+        if (packages.resolveActivity(picker, PackageManager.MATCH_DEFAULT_ONLY) == null) return null;
+        int limit = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? MediaStore.getPickImagesMaxLimit() : 100;
+        if (limit > 1) picker.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, limit);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            picker.putExtra(MediaStore.EXTRA_PICK_IMAGES_IN_ORDER, true);
+        }
+        return picker;
     }
 
     /** Samsung's Gallery honors several items on a pick, not only on a get-content. */

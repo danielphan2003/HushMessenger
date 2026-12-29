@@ -169,6 +169,8 @@ internal fun sharedChecks(): List<WalkCheck> = listOf(
     inboxTypingReaders,
     bubbleKeyboardClasses,
     photoDetailsSaves,
+    hdDefaultFlagReaders, hdDefaultKeyMakers, hdDefaultPreferenceReads,
+    hdDefaultInserts, hdDefaultComposerSends, hdDefaultToggles,
 )
 
 /** Match semantics first, then require the exact set the build's profile records. */
@@ -385,6 +387,7 @@ private fun findControlsIn(classes: Iterable<ClassDef>, community: CommunityInbo
     found.getValue(MENU_BLUR).addAll(findMenuBlur(classes))
     found.getValue(GALLERY_TEMP_FILE).addAll(findGalleryTempFile(classes))
     found.getValue(GALLERY_TO_CHAT).addAll(findGalleryToChat(classes))
+    galleryTrayTextSearch = runCatching { findGalleryTrayText(classes) }
     found.getValue(PASTE_PHOTO).addAll(findPastePhoto(classes))
     found.getValue(PASTE_PHOTO_KEYBOARD).addAll(findPastePhotoKeyboard(classes))
     for ((hook, methods) in findCustomFont(classes)) found.getValue(hook).addAll(methods)
@@ -411,6 +414,8 @@ private fun findControlsIn(classes: Iterable<ClassDef>, community: CommunityInbo
     found.getValue(THEME_HISTORY_PICKER).addAll(findThemeHistoryPicker(classes))
     found.getValue(FORWARD_SEVERAL).addAll(findForwardSeveral(classes))
     found.getValue(OLD_ICONS).addAll(findOldIcons(classes))
+    // No profile records HD photos by default, so a miss here only stops that patch, which reports why.
+    hdDefaultSearch = runCatching { findHdDefault(classes) }
     // The launcher shortcut writers aren't a control, but they're found while the walk can say who may write one.
     keepShortcutWriters(classes)
     return found

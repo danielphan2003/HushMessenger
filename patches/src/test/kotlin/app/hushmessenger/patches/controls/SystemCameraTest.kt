@@ -461,6 +461,7 @@ class SystemCameraTest {
         val activity = application.getElementsByTagName("activity").item(0) as Element
         assertEquals(CAMERA_ACTIVITY, activity.getAttribute("android:name"))
         assertEquals("false", activity.getAttribute("android:exported"))
+        assertEquals("@android:style/Theme.Black.NoTitleBar", activity.getAttribute("android:theme"))
     }
 
     @Tag("native") @Test fun everySupportedBuildHooksBothWaysItsChatCameraStarts() {

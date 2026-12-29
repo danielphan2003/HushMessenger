@@ -818,8 +818,6 @@ camera_failed	Impossibile aprire l'app fotocamera. Riprova.
 camera_permission	Consenti la fotocamera nelle info app di Messenger.
 camera_photo	Foto
 camera_video	Video
-system_camera_ask	Chiedi foto o video
-system_camera_ask_help	Il pulsante della fotocamera ti chiede se vuoi una foto o un video, poi apre la tua app fotocamera per farlo.
 gallery_missing	Nessuna app galleria trovata che possa scegliere foto.
 gallery_failed	La galleria non ha finito. Riprova.
 message_log_clear	Cancella il registro
@@ -1272,6 +1270,8 @@ hide_call_invite.title	Nascondi Aggiungi persone nelle chiamate
 hide_call_invite.description	Toglie il pulsante Aggiungi persone dall'angolo in alto a destra della schermata della chiamata, così nessuno finisce in una chiamata per un tocco sbagliato. Tutto il resto della schermata della chiamata resta dov'era. La modifica vale dalla prossima chiamata.
 original_photo.title	Invia le foto in qualità originale
 original_photo.description	Con HD attivo, invia le foto JPEG a grandezza piena, non una copia più piccola. La posizione viene comunque rimossa. Le foto oltre i 20 MB vengono comunque ridotte.
+hd_default.title	HD photos by default
+hd_default.description	Photos start in HD, like tapping HD yourself. If you turn HD off for a photo, Messenger remembers that until you turn it back on.
 # context: strip_photo_details, the Photos and videos switch that takes where, when and on what camera a photo was taken out of the photos you send
 strip_photo_details.title	Rimuovi i dettagli delle foto
 strip_photo_details.description	Toglie dalle foto che invii dove e quando sono state scattate e con quale fotocamera. La foto resta orientata nel verso giusto. Le foto piccole che Messenger invierebbe così come sono vengono prima salvate di nuovo, come già succede per quelle più grandi.
@@ -1296,9 +1296,9 @@ copy_transcript.description	Tieni premuto un messaggio vocale e tocca Altro: qua
 share_story.title	Nascondi La tua storia quando condividi
 share_story.description	Quando condividi una foto, un video o un link in Messenger da un'altra app, il menu di condivisione del telefono non offre più La tua storia di Messenger, quindi va dritto a Chat. Anche l'elenco Invia a perde La tua storia, così un tocco su Aggiungi non può pubblicarla per sbaglio. Le tue chat e i tuoi gruppi ci sono ancora.
 system_camera.title	Usa l'app fotocamera del telefono
-system_camera.description	Il pulsante della fotocamera in una chat apre l'app fotocamera del telefono. La foto si apre nell'editor di Messenger, pronta da inviare. Attiva Chiedi foto o video per registrare anche video.
+system_camera.description	Il pulsante della fotocamera in una chat apre direttamente il mirino: tocca per scattare una foto, tieni premuto o passa a Video per registrare un video, poi si apre nell'editor di Messenger pronto da inviare.
 external_gallery.title	Apri la tua app galleria
-external_gallery.description	Il pulsante della galleria in una chat apre l'app galleria del telefono. Una foto o un video si apre nell'editor di Messenger per quella chat, pronto da inviare. Scegline diversi e si apre il foglio Invia a di Messenger con tutti quanti e quella chat in cima.
+external_gallery.description	Il pulsante della galleria in una chat apre il selettore foto nativo di Android (o l'app galleria sui telefoni più vecchi). Una foto o un video si apre nell'editor di Messenger per quella chat, pronto da inviare. Scegline diversi e si apre il foglio Invia a di Messenger con tutti quanti e quella chat in cima.
 gallery_to_chat.title	Metti le scelte della galleria nella chat
 gallery_to_chat.description	Con Apri la tua app galleria attivo, quello che scegli va nella casella del messaggio della chat come con la galleria di Messenger, invece che nell'editor o nel foglio Invia a. Non parte niente finché non tocchi Invia. Una chat già aperta va riaperta.
 paste_photo.title	Incolla una foto nella chat

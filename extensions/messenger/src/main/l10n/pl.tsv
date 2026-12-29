@@ -818,8 +818,6 @@ camera_failed	Nie można otworzyć aplikacji aparatu. Spróbuj ponownie.
 camera_permission	Zezwól na aparat w Informacjach o aplikacji.
 camera_photo	Zdjęcie
 camera_video	Film
-system_camera_ask	Pytaj o zdjęcie albo film
-system_camera_ask_help	Przycisk aparatu pyta, czy chcesz zdjęcie, czy film, a potem otwiera do tego Twoją aplikację aparatu.
 gallery_missing	Nie znaleziono galerii, która umie wybierać zdjęcia.
 gallery_failed	Galeria nie dokończyła wyboru. Spróbuj ponownie.
 message_log_clear	Wyczyść dziennik
@@ -1247,6 +1245,8 @@ hide_call_games.title	Ukryj gry w połączeniach
 hide_call_games.description	Usuwa gry z połączeń wideo, żeby nikt nie włączył żadnej przez przypadek. Znikają z menu połączenia i z listy rzeczy, które można udostępnić w połączeniu. Zmiana zadziała przy następnym połączeniu.
 original_photo.title	Zdjęcia w oryginalnej jakości
 original_photo.description	Z włączonym HD wysyła zdjęcia JPEG w pełnym rozmiarze, a nie mniejszą kopię. Lokalizacja dalej jest usuwana. Zdjęcia powyżej 20 MB dalej są zmniejszane.
+hd_default.title	HD photos by default
+hd_default.description	Photos start in HD, like tapping HD yourself. If you turn HD off for a photo, Messenger remembers that until you turn it back on.
 # context: strip_photo_details, the Photos and videos switch that takes where, when and on what camera a photo was taken out of the photos you send
 strip_photo_details.title	Usuń szczegóły zdjęć
 strip_photo_details.description	Usuwa z wysyłanych zdjęć informację, gdzie i kiedy je zrobiono oraz jakim aparatem. Zdjęcie dalej wyświetla się we właściwej orientacji. Małe zdjęcia, które Messenger wysłałby bez zmian, są najpierw zapisywane od nowa, tak jak już są większe.
@@ -1267,9 +1267,9 @@ copy_transcript.description	Przytrzymaj wiadomość głosową i stuknij Więcej:
 share_story.title	Ukryj Twoją relację przy udostępnianiu
 share_story.description	Gdy udostępniasz zdjęcie, film albo link do Messengera z innej aplikacji, menu udostępniania telefonu nie proponuje już Twojej relacji w Messengerze, więc trafia to prosto do Czatów. Lista Wyślij do też traci Twoją relację, więc stuknięcie Dodaj nie opublikuje jej przez pomyłkę. Twoje czaty i grupy dalej tam są.
 system_camera.title	Używaj aplikacji aparatu telefonu
-system_camera.description	Przycisk aparatu w czacie otwiera aplikację aparatu telefonu. Zdjęcie otwiera się w edytorze Messengera, gotowe do wysłania. Włącz Pytaj o zdjęcie albo film, żeby nagrywać też filmy.
+system_camera.description	Przycisk aparatu w czacie otwiera bezpośrednio wizjer: dotknij, aby zrobić zdjęcie, albo przytrzymaj lub przełącz na Wideo, aby nagrać film, a potem otworzy się w edytorze Messengera gotowy do wysłania.
 external_gallery.title	Otwieraj swoją galerię
-external_gallery.description	Przycisk galerii w czacie otwiera galerię telefonu. Jedno zdjęcie albo film otwiera się w edytorze Messengera dla tego czatu, gotowe do wysłania. Wybierz kilka, a otworzy się arkusz Wyślij do Messengera ze wszystkimi i z tym czatem na górze.
+external_gallery.description	Przycisk galerii w czacie otwiera natywny selektor zdjęć Androida (lub aplikację galerii na starszych telefonach). Jedno zdjęcie albo film otwiera się w edytorze Messengera dla tego czatu, gotowe do wysłania. Wybierz kilka, a otworzy się arkusz Wyślij do Messengera ze wszystkimi i z tym czatem na górze.
 gallery_to_chat.title	Wybrane z galerii trafiają do czatu
 gallery_to_chat.description	Przy włączonym Otwieraj swoją galerię to, co wybierzesz, trafia do pola wiadomości czatu jak w galerii Messengera, zamiast do edytora albo arkusza Wyślij do. Nic się nie wysyła, dopóki nie stukniesz Wyślij. Czat, który był już otwarty, trzeba otworzyć ponownie.
 paste_photo.title	Wklejaj zdjęcia do czatu

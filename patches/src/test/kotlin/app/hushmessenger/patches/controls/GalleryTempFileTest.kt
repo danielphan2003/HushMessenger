@@ -26,6 +26,7 @@ internal const val INBOUND_COPY = "LX/0PD;->A09()V"
 internal const val TEMP_FOLDER_CHECK = "LX/0PA;->A01()Ljava/io/File;"
 private const val CREATE = "Ljava/io/File;->createTempFile(Ljava/lang/String;Ljava/lang/String;Ljava/io/File;)Ljava/io/File;"
 private const val OWN_CREATE = "Lapp/hushmessenger/extension/Settings;->inboundTempFile(Ljava/lang/String;Ljava/lang/String;Ljava/io/File;)Ljava/io/File;"
+private const val OWN_FIX = "Lapp/hushmessenger/extension/Settings;->fixInboundCopy()V"
 private const val OPEN = "Ljava/io/FileOutputStream;-><init>(Ljava/io/File;)V"
 private val STATIC = AccessFlags.PUBLIC.value or AccessFlags.STATIC.value
 private val BODY = """
@@ -158,19 +159,22 @@ class GalleryTempFileTest {
         assertEquals(before, method.code().map { it.opcode to it.reference() })
     }
 
-    @Test fun theSwapKeepsTheRegistersAndAddsNothing() {
+    @Test fun theSwapKeepsTheRegistersAndRunsTheFixBeforeReturning() {
         val method = copyMethod()
         val before = method.code()
         method.injectGalleryTempFile()
         val after = method.code()
-        assertEquals(before.size, after.size)
+        assertEquals(before.size + 1, after.size)
         val at = after.indexOfFirst { it.reference() == OWN_CREATE }
         val call = after[at] as FiveRegisterInstruction
         assertEquals(Opcode.INVOKE_STATIC, call.opcode)
         assertEquals(listOf(3, 2, 0), listOf(call.registerC, call.registerD, call.registerE))
         assertEquals(3, call.registerCount)
         assertEquals(Opcode.MOVE_RESULT_OBJECT, after[at + 1].opcode)
-        assertEquals(before.filter { it.reference() != CREATE }.map { it.opcode to it.reference() }, after.filter { it.reference() != OWN_CREATE }.map { it.opcode to it.reference() })
+        assertEquals(before.filter { it.reference() != CREATE }.map { it.opcode to it.reference() },
+            after.filter { it.reference() != OWN_CREATE && it.reference() != OWN_FIX }.map { it.opcode to it.reference() })
+        assertEquals(OWN_FIX, after[after.size - 2].reference())
+        assertEquals(Opcode.RETURN_VOID, after.last().opcode)
     }
 
     @Test fun aMovedCopyIsRefusedBeforeAnyEdit() {

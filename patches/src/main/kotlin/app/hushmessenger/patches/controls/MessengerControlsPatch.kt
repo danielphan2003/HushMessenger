@@ -154,6 +154,8 @@ internal fun resetDiscovery() {
     scheduledSendRecipe = null
     galleryRoute = null
     galleryChatRoute = null
+    galleryTrayTextSearch = null
+    hdDefaultSearch = null
     trayMirror = null
     remoteEmoji = null
     pasteRoute = null
@@ -763,6 +765,12 @@ private fun controlPatch(key: String, title: String, summary: String, group: Str
                 for ((row, _) in helpers) row.checkUnsentRowHelper()
                 injectControl(key, methods)
                 for ((row, helper) in helpers) row.addUnsentRowHelper(helper)
+            } else if (key == GALLERY_TO_CHAT) {
+                val site = (galleryTrayTextSearch ?: throw PatchException("Messenger controls: Messenger's code wasn't read for $GALLERY_TO_CHAT")).getOrThrow()
+                val caller = mutableClassDefBy(site.caller.definingClass).methods.single { it.hookId() == site.caller.hookId() }
+                caller.galleryTrayTextCalls(site.target)
+                injectControl(key, methods)
+                caller.injectGalleryTrayText(site)
             } else if (key == MEDIA_CAPTION) {
                 injectMediaCaption(key, methods)
             } else if (key == INBOX_SEARCH_BAR) {
@@ -1214,11 +1222,11 @@ val hideCallInvitePatch = controlPatch("hide_call_invite", "Hide Add people in c
     "Takes the Add people button off the top right of the call screen, so nobody gets pulled into a call by a stray tap. Everything else on the call screen stays where it was. Your next call picks up the change.", "Calls", HIDE_CALL_INVITE)
 @Suppress("unused")
 val systemCameraPatch = controlPatch("system_camera", "Use the phone's camera app",
-    "The camera button in a chat opens your phone's own camera app. The photo then opens in Messenger's editor, ready to send. Its Ask photo or video option records videos too.", "Photos and videos",
+    "The camera button in a chat opens a direct viewfinder where tapping takes a photo and holding or switching to Video records a video, then opens it in Messenger's editor ready to send.", "Photos and videos",
     manifest = { addSystemCamera() })
 @Suppress("unused")
 val externalGalleryPatch = controlPatch("external_gallery", "Open your gallery app",
-    "The gallery button in a chat opens your phone's own gallery app. One photo or video opens in Messenger's editor for that chat, ready to send. Pick several and Messenger's Send to sheet opens with all of them and that chat at the top.", "Photos and videos",
+    "The gallery button in a chat opens Android's native photo picker (or your gallery app on older phones). One photo or video opens in Messenger's editor for that chat, ready to send. Pick several and Messenger's Send to sheet opens with all of them and that chat at the top.", "Photos and videos",
     "external_gallery", GALLERY_TEMP_FILE, manifest = { addExternalGallery() })
 @Suppress("unused")
 val galleryToChatPatch = controlPatch("gallery_to_chat", "Put gallery picks in the chat",
@@ -1553,6 +1561,57 @@ val chatAnimationPatch = patch(
         legacy.injectLegacyChatAnimation()
         recordControl("chat_animation")
         chatAnimationApplied = true
+    }
+}
+
+private var hdDefaultApplied = false
+
+private val hdDefaultResources = patch(description = "Record HushMessenger capability: $HD_DEFAULT") {
+    dependsOn(settingsResources)
+    execute {
+        hdDefaultApplied = false
+        document("AndroidManifest.xml").use { it.requireFeatureAbsent(HD_DEFAULT) }
+    }
+    finalize {
+        if (hdDefaultApplied) document("AndroidManifest.xml").use { it.addFeature(HD_DEFAULT) }
+    }
+}
+
+@Suppress("unused")
+val hdDefaultPatch = patch(
+    name = "HD photos by default",
+    description = "Photos start in HD, like tapping HD yourself. If you turn HD off for a photo, Messenger remembers that until you turn it back on. Starts off. Turn it on in HushMessenger settings > Controls.",
+    default = true,
+) {
+    category("Photos and videos")
+    compatibleWith(MessengerTarget.COMPATIBILITY)
+    dependsOn(settingsExtension, hdDefaultResources)
+    execute {
+        // Found by shape during discovery, which keeps the reason when anything isn't found exactly once.
+        val sites = (hdDefaultSearch ?: throw PatchException("HD photos by default: Messenger's code wasn't read")).getOrThrow()
+        fun mutable(found: Method) = mutableClassDefBy(found.definingClass).methods.single { it.hookId() == found.hookId() }
+        val gate = mutable(sites.gate)
+        val read = mutable(sites.read)
+        val insert = mutable(sites.insert)
+        val send = mutable(sites.send)
+        val toggle = mutable(sites.toggle)
+        val tray = mutable(sites.tray)
+        // All are checked before the first edit, so a changed build fails with the APK untouched.
+        gate.validateHdDefaultGate()
+        read.hdDefaultRead()
+        val insertSite = insert.hdDefaultInsert()
+        val sendSite = send.hdDefaultSend()
+        val toggleSite = toggle.hdDefaultToggle()
+        val box = insertSite.boxType
+        val traySite = tray.hdDefaultTray(box) ?: throw PatchException("HD photos by default: the tray's send changed. Use an unmodified supported Messenger APK.")
+        gate.injectHdDefaultGate()
+        read.injectHdDefaultRead()
+        insert.injectHdDefaultInsert(insertSite, sites.read)
+        send.injectHdDefaultSend(sendSite, sites.read)
+        toggle.injectHdDefaultToggle(toggleSite, sites.write)
+        tray.injectHdDefaultTray(traySite, sites.read)
+        recordControl(HD_DEFAULT)
+        hdDefaultApplied = true
     }
 }
 

@@ -201,6 +201,95 @@ public class XheAudioTest {
 
     private static final byte[] FILE_TYPE = box("ftyp", "isom\0\0\2\0isommp42".getBytes(StandardCharsets.US_ASCII));
 
+    /** A minimal MP4 whose video track has a {@code ctts} box with [flags], as Twitter's muxer writes it. */
+    private static byte[] cttsMovie(int flags) {
+        byte[] ctts = box("ctts", new byte[] {0, 0, 0, (byte) flags, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0});
+        return join(FILE_TYPE, box("moov", box("trak", box("mdia", box("minf", box("stbl", ctts))))), box("mdat", new byte[16]));
+    }
+
+    private static int indexOf(byte[] data, byte[] part) {
+        outer:
+        for (int i = 0; i <= data.length - part.length; i++) {
+            for (int j = 0; j < part.length; j++) if (data[i + j] != part[j]) continue outer;
+            return i;
+        }
+        return -1;
+    }
+
+    @Test public void aNonStandardCttsFlagIsClearedInPlace() throws Exception {
+        File video = folder.newFile("VID_ctts.mp4");
+        byte[] original = cttsMovie(1);
+        Files.write(video.toPath(), original);
+        assertTrue(XheAudio.hasBadCtts(video));
+        assertTrue(XheAudio.fixCttsFlags(video));
+        byte[] fixed = Files.readAllBytes(video.toPath());
+        assertFalse(XheAudio.hasBadCtts(video));
+        assertFalse("a second visit changes nothing", XheAudio.fixCttsFlags(video));
+        assertEquals(original.length, fixed.length);
+        int body = indexOf(fixed, "ctts".getBytes(StandardCharsets.US_ASCII)) + 4;
+        assertArrayEquals(new byte[] {0, 0, 0, 0}, Arrays.copyOfRange(fixed, body, body + 4));
+        for (int i = 0; i < original.length; i++) {
+            if (i >= body + 1 && i < body + 4) assertEquals("the flags are the only bytes changed", (byte) 0, fixed[i]);
+            else assertEquals("byte " + i, original[i], fixed[i]);
+        }
+        // A file with zero flags is left alone, and a damaged one is never edited past its boxes.
+        File clean = folder.newFile("VID_clean.mp4");
+        Files.write(clean.toPath(), cttsMovie(0));
+        assertFalse(XheAudio.hasBadCtts(clean));
+        assertFalse(XheAudio.fixCttsFlags(clean));
+        File cut = folder.newFile("VID_cut.mp4");
+        byte[] damaged = Arrays.copyOf(original, original.length - 8);
+        damaged[damaged.length - 12] = 0x7f;
+        Files.write(cut.toPath(), damaged);
+        assertFalse(XheAudio.fixCttsFlags(cut));
+        assertArrayEquals(damaged, Files.readAllBytes(cut.toPath()));
+    }
+
+    @Test public void aSharedCopyWithOnlyTheBadCttsFlagIsFixed() throws Exception {
+        File copy = folder.newFile("orca_share_media_ctts.mp4");
+        Files.write(copy.toPath(), cttsMovie(1));
+        Settings.preferences.edit().putBoolean(XheAudio.KEY, true).commit();
+        fromCopyThread(copy);
+        assertFalse(XheAudio.hasBadCtts(copy));
+        assertEquals("not a hook failure", 0, Settings.hookErrorAt(XheAudio.KEY));
+        assertTrue(Settings.lastActive(XheAudio.KEY) > 0);
+    }
+
+    @Test public void aPickedVideoWithTheBadCttsFlagGetsAFixedCacheCopy() throws Exception {
+        File picked = folder.newFile("VID_20261229.mp4");
+        byte[] original = cttsMovie(1);
+        Files.write(picked.toPath(), original);
+        Settings.preferences.edit().putBoolean(XheAudio.KEY, true).commit();
+        String sent = fromTranscoder(picked.toURI().getPath());
+        assertEquals("not a hook failure", 0, Settings.hookErrorAt(XheAudio.KEY));
+        assertNotEquals("the picked file stays as it was", picked.getPath(), new File(Uri.parse(sent).getPath()).getPath());
+        assertTrue("the picked file isn't edited", XheAudio.hasBadCtts(picked));
+        assertFalse("the copy Messenger sends is fixed", XheAudio.hasBadCtts(new File(Uri.parse(sent).getPath())));
+        assertFalse("the finished copy is whole", XheAudio.hasBadCtts(new File(sent)));
+    }
+
+    @Test public void theGalleryInboundCopyRunsTheVideoFixBeforeReturning() throws Exception {
+        Settings.preferences.edit().putBoolean(XheAudio.KEY, true).commit();
+        File[] made = new File[1];
+        Throwable[] failed = new Throwable[1];
+        Thread copy = new Thread(() -> {
+            try {
+                made[0] = Settings.inboundTempFile("inbound", ".mp4", folder.getRoot());
+                Files.write(made[0].toPath(), cttsMovie(1));
+                assertTrue(XheAudio.hasBadCtts(made[0]));
+                Settings.fixInboundCopy();
+            } catch (Throwable error) {
+                failed[0] = error;
+            }
+        });
+        copy.start();
+        copy.join(10_000);
+        assertNull(failed[0]);
+        assertNotNull(made[0]);
+        assertFalse(XheAudio.hasBadCtts(made[0]));
+        assertEquals("not a hook failure", 0, Settings.hookErrorAt(XheAudio.KEY));
+    }
+
     /** Shaped like the #58 recording: ftyp, the picture data, moov with Samsung's udta records, then sefd at the end. */
     private static byte[] samsungRecording() {
         return samsungRecording(0);

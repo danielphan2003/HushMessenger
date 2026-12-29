@@ -41,6 +41,7 @@ internal const val GALLERY_TEMP_FILE = "gallery_temp_file"
 private const val CREATE_TEMP_FILE = "Ljava/io/File;->createTempFile(Ljava/lang/String;Ljava/lang/String;Ljava/io/File;)Ljava/io/File;"
 private const val FILE_OUTPUT_OPEN = "Ljava/io/FileOutputStream;-><init>(Ljava/io/File;)V"
 private const val INBOUND_TEMP_CALL = "$SETTINGS->inboundTempFile(Ljava/lang/String;Ljava/lang/String;Ljava/io/File;)Ljava/io/File;"
+private const val FIX_INBOUND_CALL = "$SETTINGS->fixInboundCopy()V"
 private const val FILE_TYPE = "Ljava/io/File;"
 private const val FILE_EXISTS = "Ljava/io/File;->exists()Z"
 private const val FOLDER_REFUSED_CALL = "$SETTINGS->inboundFolderRefused(Ljava/io/File;)Z"
@@ -538,6 +539,9 @@ internal fun MutableMethod.injectGalleryTempFile() {
     val at = inboundCopyCall() ?: galleryChanged("the copy of a picked item")
     val call = getInstruction<FiveRegisterInstruction>(at)
     replaceInstruction(at, "invoke-static {v${call.registerC}, v${call.registerD}, v${call.registerE}}, $INBOUND_TEMP_CALL")
+    // The copy returns right after closing its output stream; fix the finished file before Messenger reads its metadata.
+    val returns = implementation!!.instructions.mapIndexedNotNull { index, insn -> index.takeIf { insn.opcode == Opcode.RETURN_VOID } }
+    for (ret in returns.asReversed()) addInstructions(ret, "invoke-static {}, $FIX_INBOUND_CALL")
 }
 
 /**
@@ -557,6 +561,9 @@ internal fun Document.addExternalGallery() {
     val children = root.childNodes
     val queries = (0 until children.length).map { children.item(it) }.filterIsInstance<Element>().firstOrNull { it.tagName == "queries" }
         ?: createElement("queries").also { root.appendChild(it) }
+    val photoPicker = createElement("intent")
+    photoPicker.appendChild(createElement("action").also { it.setAttribute("android:name", "android.provider.action.PICK_IMAGES") })
+    queries.appendChild(photoPicker)
     for (type in listOf("image/*", "video/*")) {
         val intent = createElement("intent")
         intent.appendChild(createElement("action").also { it.setAttribute("android:name", "android.intent.action.PICK") })

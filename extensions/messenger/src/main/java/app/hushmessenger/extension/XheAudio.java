@@ -37,19 +37,23 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Makes two kinds of video sendable that Messenger, stock included, refuses with "Unable to send", because Meta's
- * own media scanner (Kaleidoscope) scores them as suspect, so the file itself has to change.
+ * Makes videos sendable that Messenger, stock included, refuses with "Unable to send" or drops after showing no
+ * thumbnail or duration, because Meta's own media scanner (Kaleidoscope) or Android's MP4 parser rejects them.
  *
  * <p>A video whose only sound is xHE-AAC: Android's AAC decoder has read xHE-AAC since Android 9 and every phone has
  * an AAC-LC encoder, so the sound is decoded and encoded again, the picture samples are copied as they are, and the
  * result replaces Messenger's copy of the shared file. A Samsung screen recording (#58): the box Samsung adds at the
  * top level of the file ({@code sefd}, its capture record) is renamed to {@code free}, the standard box players
- * skip. Its size stays, so no offset in the file moves.
+ * skip. Its size stays, so no offset in the file moves. A Twitter-vork MP4 whose {@code ctts} FullBox flags are not
+ * zero (commonly {@code 1} with {@code iso5}/{@code iso6} brands, as Twitter/X downloads use): the three flag bytes
+ * are cleared in place, leaving every other byte and offset unchanged; without that Android's extractor reports no
+ * tracks, no duration and no thumbnail.
  *
  * <p>Messenger calls {@link #fixSharedFile} on its background copy thread, right after it closes the copy and before
- * anything reads it. Any failure leaves the copy exactly as it was. A video picked inside a chat has no copy of its
- * own, so its transcoder calls {@link #transcodeSource} instead, which converts into the cache and never touches the
- * picked file.
+ * anything reads it, and the patched gallery inbound copy calls {@link #fixPickedFile} after writing a picked item
+ * and before Messenger reads it back. Any failure leaves the copy exactly as it was. A video picked inside a chat
+ * has no copy of its own, so its transcoder calls {@link #transcodeSource} instead, which converts into the cache and
+ * never touches the picked file.
  */
 public final class XheAudio {
     static final String KEY = "xhe_audio";
@@ -62,6 +66,16 @@ public final class XheAudio {
 
     /** The box every MP4 opens with, {@code ftyp}. A file without it is left alone. */
     static final int FILE_TYPE_BOX = 0x66747970;
+
+    /** The composition-time box, {@code ctts}. Twitter's muxer writes its FullBox flags as 1, which Android rejects. */
+    static final int CTTS_BOX = 0x63747473;
+
+    private static final int MOOV_BOX = 0x6d6f6f76;
+    private static final int TRAK_BOX = 0x7472616b;
+    private static final int MDIA_BOX = 0x6d646961;
+    private static final int MINF_BOX = 0x6d696e66;
+    private static final int STBL_BOX = 0x7374626c;
+    private static final int MOST_DEPTH = 8;
 
     /** What a Samsung box is renamed to: {@code free}, which every reader skips. */
     private static final byte[] FREE = {'f', 'r', 'e', 'e'};
@@ -100,7 +114,7 @@ public final class XheAudio {
      * Goes into the name of every converted copy along with the picked video's bytes. Bump it when what a conversion
      * makes changes, so a copy made the old way is never handed out again.
      */
-    static final String CONVERSION = "2";
+    static final String CONVERSION = "3";
 
     /** How the files one conversion works in start. Each gets a name of its own, so two conversions never share one. */
     static final String SCRATCH = "pick-";
@@ -209,6 +223,22 @@ public final class XheAudio {
     }
 
     /**
+     * Called by the patched gallery/inbound copy after Messenger finishes writing a pick into its temp file and before
+     * anything reads it. The same fixes as {@link #fixSharedFile} run in place, so picked videos get a valid {@code ctts}
+     * header before Messenger extracts their duration or thumbnail.
+     */
+    public static void fixPickedFile(File file) {
+        try {
+            if (file == null || Looper.myLooper() == Looper.getMainLooper() || !Settings.enabled(KEY)) return;
+            fix(file);
+        } catch (OverBudget | InterruptedIOException | ClosedByInterruptException skipped) {
+            android.util.Log.w("HushMessenger", "Left the picked video as it is: " + skipped.getMessage());
+        } catch (Throwable error) {
+            Settings.hookFailedPrivately(KEY, "Can't fix the picked video", error);
+        }
+    }
+
+    /**
      * Called by the patched video transcoder with the source of a video Messenger is about to send, which every video
      * picked in a chat goes through (#57). Answers the path of a copy in Messenger's cache whose sound is re-encoded to
      * AAC-LC when the video's only sound is xHE-AAC, or whose Samsung box is renamed (#58), else [source] as it was. A
@@ -251,7 +281,9 @@ public final class XheAudio {
         if (!isFile && !"content".equals(uri.getScheme())) return null;
         File input = isFile ? new File(uri.getPath()) : null;
         // A first look at the picked video itself, so one that needs nothing is never copied.
-        boolean wanted = isFile ? needsFix(input) || hasSamsungBox(input) : needsFix(context, uri) || hasSamsungBox(context, uri);
+        boolean wanted = isFile
+            ? needsFix(input) || hasBadCtts(input) || hasSamsungBox(input)
+            : needsFix(context, uri) || hasBadCtts(context, uri) || hasSamsungBox(context, uri);
         if (!wanted) return null;
         Limits limits = XheAudio.limits;
         if (isFile && input.length() > limits.inputBytes) throw new OverBudget("the picked video is bigger than a conversion takes");
@@ -290,8 +322,9 @@ public final class XheAudio {
             File done = new File(folder, name + ".mp4");
             if (reuse(done)) return done;
             boolean xhe = needsFix(copied);
+            boolean ctts = fixCttsFlags(copied);
             // The video changed after the first look, and what was copied needs nothing.
-            if (!xhe && !hasSamsungBox(copied)) return null;
+            if (!xhe && !ctts && !hasSamsungBox(copied)) return null;
             // A conversion writes beside the copy; a renamed Samsung box only moves it.
             long need = xhe ? converting(copied) : 0;
             makeRoom(folder, need, now, limits);
@@ -539,7 +572,10 @@ public final class XheAudio {
         Limits limits = XheAudio.limits;
         File folder = file.getAbsoluteFile().getParentFile();
         clearLeftovers(folder, System.currentTimeMillis(), limits);
-        if (!needsFix(file)) return dropSamsungBoxes(file);
+        // A non-standard ctts FullBox flag stops Android's media stack from seeing any track; clearing the flag is an
+        // in-place edit that needs no media codecs, and it may make the xHE check below possible for the first time.
+        boolean ctts = fixCttsFlags(file);
+        if (!needsFix(file)) return dropSamsungBoxes(file) || ctts;
         if (file.length() > limits.inputBytes) throw new OverBudget("the shared video is bigger than a conversion takes");
         long need = converting(file);
         takeSlot();
@@ -687,6 +723,135 @@ public final class XheAudio {
             }
         } catch (IOException | SecurityException unreadable) {
             return false;
+        }
+    }
+
+    /** Whether [file] is an MP4 with a {@code ctts} box whose FullBox flags are not zero. */
+    static boolean hasBadCtts(File file) {
+        try (FileInputStream in = new FileInputStream(file)) {
+            return !badCttsFlags(in.getChannel()).isEmpty();
+        } catch (IOException unreadable) {
+            return false;
+        }
+    }
+
+    /** [hasBadCtts] for a content Uri. */
+    static boolean hasBadCtts(Context context, Uri uri) {
+        try {
+            ParcelFileDescriptor descriptor = context.getContentResolver().openFileDescriptor(uri, "r");
+            if (descriptor == null) return false;
+            try (FileInputStream in = new ParcelFileDescriptor.AutoCloseInputStream(descriptor)) {
+                return !badCttsFlags(in.getChannel()).isEmpty();
+            }
+        } catch (IOException | SecurityException unreadable) {
+            return false;
+        }
+    }
+
+    /**
+     * Sets every non-standard {@code ctts} FullBox flags field in [file] to zero, in place. Twitter's muxer writes
+     * flags 1, which Android's MP4 extractor rejects, so the video reports no tracks, duration or thumbnail. Answers
+     * whether the file changed; a file that can't be walked is left exactly as it was.
+     */
+    static boolean fixCttsFlags(File file) throws IOException {
+        List<Long> offsets;
+        try (FileInputStream in = new FileInputStream(file)) {
+            offsets = badCttsFlags(in.getChannel());
+        }
+        if (offsets.isEmpty()) return false;
+        try (RandomAccessFile access = new RandomAccessFile(file, "rw")) {
+            FileChannel channel = access.getChannel();
+            for (long at : offsets) {
+                ByteBuffer zero = ByteBuffer.wrap(new byte[] {0, 0, 0});
+                while (zero.hasRemaining()) channel.write(zero, at + zero.position());
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Where the flags bytes of every {@code ctts} box with flags that aren't zero start in [channel], or none when the
+     * file doesn't open with {@code ftyp} or its box sizes don't fit its length.
+     */
+    static List<Long> badCttsFlags(FileChannel channel) throws IOException {
+        List<Long> found = new ArrayList<>();
+        long end = channel.size();
+        if (end < 8) return found;
+        ByteBuffer header = ByteBuffer.allocate(16);
+        long at = 0;
+        for (int count = 0; end - at >= 8; count++) {
+            if (count == MOST_BOXES) break;
+            long size = readBoxSize(channel, at, end, header);
+            if (size < 8) {
+                found.clear();
+                return found;
+            }
+            int type = header.getInt(4);
+            if (count == 0 && type != FILE_TYPE_BOX) return found;
+            if (type == MOOV_BOX) {
+                int head = header.getInt(0) == 1 ? 16 : 8;
+                if (!findBadCtts(channel, at + head, at + size, found, 0)) {
+                    found.clear();
+                    return found;
+                }
+            }
+            at += size;
+        }
+        return found;
+    }
+
+    /**
+     * Adds every non-zero-flag {@code ctts} flags offset in the container starting at [start], and answers whether
+     * every box in it fits [start, end). A damaged box rejects the whole walk so no offset is trusted.
+     */
+    private static boolean findBadCtts(FileChannel channel, long start, long end, List<Long> found, int depth) throws IOException {
+        if (depth > MOST_DEPTH) return true;
+        ByteBuffer header = ByteBuffer.allocate(16);
+        long at = start;
+        while (end - at >= 8) {
+            long size = readBoxSize(channel, at, end, header);
+            if (size < 8) return false;
+            int type = header.getInt(4);
+            int head = header.getInt(0) == 1 ? 16 : 8;
+            long body = at + head;
+            if (type == CTTS_BOX) {
+                if (size >= head + 8) {
+                    ByteBuffer full = ByteBuffer.allocate(4);
+                    readAt(channel, full, body);
+                    int version = full.get(0) & 0xff;
+                    int flags = ((full.get(1) & 0xff) << 16) | ((full.get(2) & 0xff) << 8) | (full.get(3) & 0xff);
+                    if (version <= 1 && flags != 0) found.add(body + 1);
+                }
+            } else if (type == TRAK_BOX || type == MDIA_BOX || type == MINF_BOX || type == STBL_BOX) {
+                if (!findBadCtts(channel, body, at + size, found, depth + 1)) return false;
+            }
+            at += size;
+        }
+        return true;
+    }
+
+    /** Reads a box's header at [at] inside [start, end], or returns -1 when it can't fit. */
+    private static long readBoxSize(FileChannel channel, long at, long end, ByteBuffer header) throws IOException {
+        if (end - at < 8) return -1;
+        header.clear();
+        header.limit((int) Math.min(16, end - at));
+        readAt(channel, header, at);
+        long size = header.getInt(0) & 0xffffffffL;
+        if (size == 1) {
+            if (header.limit() < 16) return -1;
+            size = header.getLong(8);
+            if (size < 16) return -1;
+        } else if (size == 0) {
+            size = end - at;
+        } else if (size < 8) {
+            return -1;
+        }
+        return size > end - at ? -1 : size;
+    }
+
+    private static void readAt(FileChannel channel, ByteBuffer buffer, long at) throws IOException {
+        while (buffer.hasRemaining()) {
+            if (channel.read(buffer, at + buffer.position()) < 0) throw new IOException("the MP4 ended early");
         }
     }
 

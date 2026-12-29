@@ -116,7 +116,7 @@ object CatalogTool {
             // Standalone patches that use recordControl directly instead of controlPatch:
             sequenceOf("material_you" to "Material You theme", "anonymous_stories" to "View stories anonymously",
                 "save_stories" to "Save any story", "chat_animation" to "Slide chats in and out",
-                "text_style" to "Bold and italic text")).toList()
+                "text_style" to "Bold and italic text", "hd_default" to "HD photos by default")).toList()
         // Only the CONTROLS table's rows are controls. Other tables in the file, like the main page's groups, start the same way.
         val table = Regex("""static final String\[\]\[\] CONTROLS = \{(.*?)^    \};""", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL))
             .find(uiSource)?.groupValues?.get(1)

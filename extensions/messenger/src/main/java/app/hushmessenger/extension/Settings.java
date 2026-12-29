@@ -573,7 +573,6 @@ public final class Settings {
         for (String keep : KEEP_BADGES.values()) owners.put(keep, TAB_BADGES);
         owners.put(QuietCalls.CHOSEN_ONLY, QuietCalls.KEY);
         owners.put(QuietMode.DAILY, QuietMode.KEY);
-        owners.put(CameraActivity.ASK, CameraActivity.KEY);
         owners.put(MessageLog.SAVE_EXPIRING, MessageLog.KEY);
         owners.put(MessageLog.KEEP_VOICE, MessageLog.KEY);
         owners.put(MessageLog.KEEP_PHOTOS, MessageLog.KEY);
@@ -1809,14 +1808,23 @@ public final class Settings {
      * and dies if it can't make a file there (#124), so with Open your gallery app on the copy goes to another of its
      * folders. A folder that works gets the plain call.
      */
+    private static final ThreadLocal<java.io.File> inboundCopy = new ThreadLocal<>();
     public static java.io.File inboundTempFile(String prefix, String suffix, java.io.File folder) throws java.io.IOException {
+        java.io.File made;
         try {
-            return java.io.File.createTempFile(prefix, suffix, folder);
+            made = java.io.File.createTempFile(prefix, suffix, folder);
         } catch (java.io.IOException refused) {
-            java.io.File spare = GalleryPicker.spareTempFile(appContext, prefix, suffix, folder, refused);
-            if (spare == null) throw refused;
-            return spare;
+            made = GalleryPicker.spareTempFile(appContext, prefix, suffix, folder, refused);
+            if (made == null) throw refused;
         }
+        inboundCopy.set(made);
+        return made;
+    }
+    /** Runs after Messenger's inbound copy closes the temp file and before it reads the picked item back. */
+    public static void fixInboundCopy() {
+        java.io.File made = inboundCopy.get();
+        inboundCopy.remove();
+        if (made != null) XheAudio.fixPickedFile(made);
     }
     /**
      * Messenger's check of a temp folder asks here first. It throws on a folder that's there but can't be used, before the
@@ -1895,6 +1903,9 @@ public final class Settings {
     }
     /** Whether the chat composer's last tray is there only because {@link #galleryTray} said yes where Messenger said no. */
     static volatile boolean trayForced;
+    private static volatile Class<?> galleryTrayTextOwner;
+    private static volatile java.lang.reflect.Method galleryTrayTextMethod;
+    private static volatile boolean galleryTrayTextMissing;
     /**
      * #280: Messenger's gallery asks this before copying what you select there into the tray above the message box. The
      * tray sends those copies with View once and HD only on accounts the server set the tray up for, so on a tray Paste
@@ -1903,6 +1914,70 @@ public final class Settings {
      */
     public static boolean trayMirrorsGallery() {
         return !trayForced;
+    }
+    /**
+     * Sends the composer's trailing text after a tray photo. When the tray was forced on by Put gallery picks in the
+     * chat, Messenger builds the media message asynchronously and sends the text immediately, which triggers a native
+     * use-after-free in upload progress. Delaying the trailing text by 3 seconds on the main looper avoids the crash
+     * while keeping photo and caption in order.
+     */
+    public static void galleryTrayText(Object context, Class<?> owner, java.util.List<?> ids, java.util.Map<?, ?> metadata) {
+        java.lang.reflect.Method target = resolveGalleryTrayText(owner);
+        if (target == null) return;
+        Runnable send = () -> {
+            try {
+                target.invoke(null, context, null, ids, metadata);
+            } catch (Throwable error) {
+                hookFailedPrivately(GalleryPicker.CHAT_KEY, "Couldn't send the caption after the photo", error);
+            }
+        };
+        if (trayForced) {
+            try {
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(send, 3000L);
+                return;
+            } catch (Throwable error) {
+                hookFailedPrivately(GalleryPicker.CHAT_KEY, "Couldn't delay the caption after the photo", error);
+            }
+        }
+        send.run();
+    }
+    private static java.lang.reflect.Method resolveGalleryTrayText(Class<?> owner) {
+        if (owner == null) return null;
+        if (galleryTrayTextOwner == owner) return galleryTrayTextMethod;
+        java.lang.reflect.Method found = null;
+        int matches = 0;
+        try {
+            for (java.lang.reflect.Method m : owner.getDeclaredMethods()) {
+                if (!java.lang.reflect.Modifier.isStatic(m.getModifiers()) || m.getReturnType() != void.class) continue;
+                Class<?>[] params = m.getParameterTypes();
+                if (params.length == 4 && !params[0].isPrimitive() && params[1] == CharSequence.class
+                        && params[2] == java.util.List.class && params[3] == java.util.Map.class) {
+                    found = m;
+                    matches++;
+                }
+            }
+            if (matches == 1) {
+                found.setAccessible(true);
+                galleryTrayTextMethod = found;
+                galleryTrayTextOwner = owner;
+                galleryTrayTextMissing = false;
+                return found;
+            }
+            galleryTrayTextMethod = null;
+            galleryTrayTextOwner = owner;
+            if (!galleryTrayTextMissing) {
+                galleryTrayTextMissing = true;
+                hookFailedPrivately(GalleryPicker.CHAT_KEY, "Couldn't find the tray caption sender",
+                        new IllegalStateException("Expected 1 tray caption sender, found " + matches));
+            }
+            return null;
+        } catch (Throwable error) {
+            if (!galleryTrayTextMissing) {
+                galleryTrayTextMissing = true;
+                hookFailedPrivately(GalleryPicker.CHAT_KEY, "Couldn't find the tray caption sender", error);
+            }
+            return null;
+        }
     }
     /**
      * The same handler asks this before anything else. With Put gallery picks in the chat on, a pick from the pick screen
